@@ -323,7 +323,10 @@ pub fn advance_zoom_animation_state(
             1.0 / 60.0
         };
         state.last_animation_timestamp_ms = timestamp_ms;
-        clamp_f32(dt, 1.0 / 240.0, 1.0 / 24.0)
+        // No upper clamp here: the sub-stepped integration below splits large
+        // frames into exact slices (the old 1/24 clamp silently slowed the
+        // configured ease rate on slow frames — 2026-10-07 tail forensics).
+        clamp_f32(dt, 0.0, 1.0)
     } else {
         state.last_animation_timestamp_ms = 0.0;
         1.0 / 60.0
@@ -333,21 +336,39 @@ pub fn advance_zoom_animation_state(
     if settled {
         state.visual_zoom = target_zoom;
     } else {
-        let response = if diff.abs() > 1.5 {
-            18.0
-        } else if diff.abs() > 0.5 {
-            15.0
-        } else if diff.abs() > 0.15 {
-            12.0
-        } else {
-            // Postmortem 2026-10-05 (cadence): 9/s crawled the last ≤0.15 zoom
-            // for ~550ms — the settle render landed ~860ms after the last
-            // wheel, the dominant part of the "缩放速度慢" feel. 14/s converges
-            // the same band in ~30 frames (~0.5s incl. drawing delay).
-            14.0
-        };
-        let alpha = 1.0 - (-response * dt).exp();
-        state.visual_zoom += diff * alpha;
+        // Sub-stepped exponential integration. A single exp(−r·dt) step with a
+        // clamped dt under-advances when frames are slow: the 2026-10-07 tail
+        // forensics measured the configured 20/s tail as 13–16/s wall-clock
+        // because the dt clamp (1/24) bit at ~17fps (the dense direct-render
+        // tail runs every knock). Splitting dt into ≤1/48 slices — re-selecting
+        // the tier per slice — is exact for any frame rate, so the configured
+        // pace is the delivered pace. The 0.25s total cap keeps the stall
+        // guard (a long tab-switch snaps instead of teleport-animating).
+        let mut remaining = clamp_f32(dt, 0.0, 0.25);
+        while remaining > 1e-6 {
+            let step = remaining.min(1.0 / 48.0);
+            let gap = target_zoom - state.visual_zoom;
+            let response = if gap.abs() > 1.5 {
+                18.0
+            } else if gap.abs() > 0.5 {
+                15.0
+            } else if gap.abs() > 0.15 {
+                12.0
+            } else {
+                // Postmortem 2026-10-05 (cadence): 9/s crawled the last ≤0.15 zoom
+                // for ~550ms — the settle render landed ~860ms after the last
+                // wheel, the dominant part of the "缩放速度慢" feel. 14/s converges
+                // the same band in ~30 frames (~0.5s incl. drawing delay).
+                // 2026-10-07 recheck (#1 closure forensics): the convergence tail
+                // is the dominant remaining "松手后定格慢" component (contract
+                // re-tightened 650→520ms); 20/s converges the band in ~0.25s
+                // while staying exponential (no snap).
+                20.0
+            };
+            let alpha = 1.0 - (-response * step).exp();
+            state.visual_zoom += gap * alpha;
+            remaining -= step;
+        }
     }
     ZoomAnimationStep {
         visual_zoom: state.visual_zoom,
@@ -366,7 +387,12 @@ pub fn commit_rendered_zoom(state: &mut HostZoomState, rendered_zoom: f32) {
     if preview_is_settled(state.target_zoom, state.visual_zoom) {
         state.visual_zoom = state.target_zoom;
     }
-    state.last_animation_timestamp_ms = 0.0;
+    // NOTE: no animation-clock reset here. Resetting last_animation_timestamp
+    // on every render completion used to force the next advance through the
+    // "first frame" dt=1/60 default while the real frame gap was longer — a
+    // systematic under-advance that only surfaced once renders complete every
+    // knock (2026-10-07: the configured 20/s tail delivered ~13/s). With
+    // sub-stepped exact integration any real dt is handled correctly.
 }
 
 pub fn build_zoom_preview_frame<F>(
@@ -448,6 +474,55 @@ mod tests {
         }
         let frames = settled_at.expect("tail band must converge");
         assert!(frames <= 30, "tail converged in {frames} frames (> 30)");
+    }
+
+    /// The 2026-10-07 dt-clamp finding: at ~17fps the old single-step advance
+    /// with dt clamped to 1/24 delivered only ~14/s of the configured 20/s.
+    /// Sub-stepped integration must deliver the configured pace in WALL CLOCK
+    /// regardless of frame rate: converging the tail band (0.15) at 60ms
+    /// frames must take ~250ms of wall clock, not the clamped ~430ms.
+    #[test]
+    fn slow_frames_still_deliver_configured_tail_pace() {
+        let mut state = make_state(1.0);
+        state.target_zoom = 1.15; // enters the ≤0.15 tail band immediately
+        state.visual_zoom = 1.0;
+        state.last_animation_timestamp_ms = 0.0;
+
+        let mut settled_at_ms: Option<f64> = None;
+        for i in 0..60 {
+            let ts = 1000.0 + (i as f64) * 60.0; // ~17fps frames
+            let step = advance_zoom_animation_state(&mut state, Some(ts));
+            if step.settled || (state.target_zoom - state.visual_zoom).abs() < 0.001 {
+                settled_at_ms = Some(ts - 1000.0);
+                break;
+            }
+        }
+        let ms = settled_at_ms.expect("tail band must converge at 17fps");
+        assert!(
+            ms <= 320.0,
+            "20/s tail band took {ms}ms wall clock at 17fps (dt-clamp regression?)"
+        );
+    }
+
+    /// Large single frames must advance the exact exponential amount (sub-
+    /// stepped), not a clamped under-advance: one 240ms frame in the tail
+    /// band lands within 1% of the closed-form exp(−20·0.24) solution.
+    #[test]
+    fn large_dt_advances_exact_exponential() {
+        let mut state = make_state(1.0);
+        state.target_zoom = 1.15;
+        state.visual_zoom = 1.0;
+        state.last_animation_timestamp_ms = 1000.0; // prime: dt = 240ms
+
+        let step = advance_zoom_animation_state(&mut state, Some(1240.0));
+        assert!(!step.settled);
+        let expected = 1.0 + 0.15 * (1.0 - (-20.0_f32 * 0.24).exp());
+        assert!(
+            (state.visual_zoom - expected).abs() < 0.002,
+            "visual {} != exact exponential {}",
+            state.visual_zoom,
+            expected
+        );
     }
 
     #[test]

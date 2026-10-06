@@ -258,3 +258,25 @@ max 0.111–0.131 vs worker+16ms 0.057–0.117 / 0.118–0.176——16ms reknock
   0022（中止分类）、0024（DetailOverlayOwner）、0025（负载-jank 教训）
 - HANDOFF 未决 #0（需求与探针数据）、#1（P2 定性，A′ 落地后由本 ADR
   契约接管手势中新鲜度）
+
+## 修订注记（2026-10-07，收敛尾定格循环）
+
+#1 复验（`docs/bug-postmortems/2026-10-07-gesture-window-recheck.md`）
+后的同日修复循环，三处修订全部围绕"松手后 ~0.6–0.8s 才定格清晰"：
+
+1. **尾段缓动档 14/s → 20/s**，且积分改为**子步精确**（dt 切 ≤1/48
+   切片、逐片重选档位）：旧单步 `exp(−r·min(dt,1/24))` 在低帧率下按
+   钳制 dt 推进，配置速率被墙钟吞掉（20/s 实测 13–16/s）——直渲尾
+   每 knock 渲染后 rAF ~17fps，钳制即咬合。0.25s 总上限保留 stall
+   守卫；wheel 时钟改为 re-base 到事件时间戳（闲置期不记入动画，
+   单 tick wheel 不再瞬移）。
+2. **detail 补丁复用判定改 raw 缩放**（`render_zoom` 穿线 +
+   `best_matching_detail_tile` raw 比率），容差 0.12 → 0.035：量化
+   档位比较曾把 14.3% 真实拉伸读作 11.5%"可复用"，末档静默窗内持续
+   超预算模糊——直渲时代渲染近乎免费，容差回归可见模糊预算本身。
+3. **契约重校**（`zoom_reknock_cadence.spec.ts`）：新增
+   `maxTailStretch ≤ 6%` 与 `tailEaseMedianRate ≥ 16/s` 两颗牙；
+   `MIN_COMPLETIONS` 降为 20（渲染量与尾速成反比，判别力移交上述
+   断言）；`settleLatency` 度量改从实际最后 wheel 派发时刻起算。
+   实测：拉伸 13.95% → 3.2–3.8%，尾段速率 → 17.4–19.7/s，
+   settleLatency 442–557ms（14/s 时代 570–585，同口径更优）。

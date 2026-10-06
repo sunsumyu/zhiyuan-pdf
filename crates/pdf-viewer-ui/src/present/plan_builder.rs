@@ -4,9 +4,9 @@ pub use pdf_viewer_core::render::plan_builder::*;
 use crate::common::sanitize::sanitize_positive;
 use crate::present::plan::{preview_is_settled, quantize_cache_zoom, resolve_present_policy};
 use crate::render::tile_cache::{
-    build_base_cache_key, build_detail_cache_key, find_reusable_base_layer,
-    find_reusable_detail_tile, reusable_base_layer_is_displayed, HostFrameCacheState,
-    HostPresentState,
+    build_base_cache_key, build_detail_cache_key, detail_tile_render_zoom,
+    find_reusable_base_layer, find_reusable_detail_tile, reusable_base_layer_is_displayed,
+    HostFrameCacheState, HostPresentState,
 };
 use crate::viewer::viewer_store::HostViewerSession;
 use crate::zoom::zoom_store::HostZoomState;
@@ -115,6 +115,7 @@ pub fn build_frame_plan_result(
             present_state,
             render_scene_key,
             detail_cache_zoom,
+            render.display_zoom,
             visible_left,
             visible_top,
             visible_right,
@@ -289,6 +290,14 @@ pub fn build_frame_plan_result(
             )
         });
 
+    // The bitmap this plan presents: a reused tile keeps the zoom it was
+    // actually painted at; a fresh render paints at render_zoom (exact visual
+    // on the direct-render path). Reuse chains preserve the original raw zoom.
+    let effective_detail_render_zoom = reusable_detail_tile
+        .as_ref()
+        .map(detail_tile_render_zoom)
+        .unwrap_or(render.render_zoom);
+
     FramePlanResult {
         render_scene_key: render_scene_key.to_string(),
         prepare_visible_layout: should_prepare_layout(&render_reason),
@@ -298,6 +307,7 @@ pub fn build_frame_plan_result(
         base_render_zoom: render.base_render_zoom,
         base_cache_zoom: effective_base_cache_zoom,
         detail_cache_zoom: effective_detail_cache_zoom,
+        detail_render_zoom: effective_detail_render_zoom,
         base_cache_key,
         detail_cache_key,
         css_scale: render.css_scale,

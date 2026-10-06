@@ -72,6 +72,12 @@ pub struct FramePlanResult {
     pub base_render_zoom: f32,
     pub base_cache_zoom: f32,
     pub detail_cache_zoom: f32,
+    /// Raw zoom of the detail bitmap this plan presents: the reusable tile's
+    /// actual render zoom (preserved through reuse chains), or the zoom a
+    /// fresh render will paint at. Feeds DetailTileCacheEntry::render_zoom so
+    /// reuse decisions judge real on-screen stretch (2026-10-07 tail hole).
+    #[serde(default)]
+    pub detail_render_zoom: f32,
     pub base_cache_key: String,
     pub detail_cache_key: String,
     pub css_scale: f32,

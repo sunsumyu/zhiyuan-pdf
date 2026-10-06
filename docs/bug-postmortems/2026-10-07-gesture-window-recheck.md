@@ -81,3 +81,44 @@ gstreamer（openh264dec）抽帧两遍：10fps 全片 127 帧 + **30fps 原生�
 ## 门禁
 
 分析产物，无产品代码变更；无门禁状态变化（数字以 HANDOFF 最近记录为准）。
+
+## 修复记录（2026-10-07 深夜，同日修复循环）
+
+复验证实"收敛尾 ~0.6–0.8s 才定格清晰"仍有实感后开修复循环，E2E 逐帧
+取证揪出**三个叠加根因**（全部由新契约红灯暴露）：
+
+1. **末档"同带复用"盲区（拉伸本体）**：detail 补丁复用判定比较**量化
+   档位**（`cache_zoom` vs `cache_zoom`），而真实拉伸是
+   `display/render_zoom`。尾段实测：active 补丁 raw 4.6183、visual 收敛
+   至 5.278——真实拉伸 **14.3%**，量化比较只看到 11.5%（≤旧容差 12%）
+   → 拒绝重渲 → 整个尾段静默窗内持续 14% 拉伸（旧文档"≤3% 良性"是
+   量化比较的错觉）。**修复**：`DetailTileCacheEntry.render_zoom`（raw）
+   穿线 `FramePlanResult.detail_render_zoom`，`best_matching_detail_tile`
+   改按 raw 比率判定，容差 0.12 → **0.035**（与 settled 一致 = 可见模糊
+   预算；直渲 ~5ms 时代容许 12% 拉伸换一次渲染已无意义）。
+2. **dt 钳制欠推进（尾档提速被吞）**：尾档 14→20/s 后 E2E 实测仍
+   13–16/s——旧积分 `exp(−r·min(dt,1/24))` 在低帧率（~17fps，直渲尾
+   每 knock 都渲染）下按钳制 dt 推进，墙钟速率 = 配置 × (41.7/实际帧距)。
+   **修复**：子步积分——dt 切成 ≤1/48 切片逐段推进（每段重选档位），
+   任意帧率下数学精确；0.25s 总上限保留 stall 守卫。
+3. **commit 时钟重置（每渲染完成欠推进一帧）**：
+   `commit_rendered_zoom` 每次渲染完成把 `last_animation_timestamp_ms`
+   清零 → 下一次 advance 走"首帧"分支按 dt=1/60 推进，而真实帧距更长
+   → 渲染越密集欠推进越多（旧世界尾段静默反而掩盖了它）。**修复**：
+   移除该重置（子步积分对任意真实 dt 精确，重置已无必要且有害）。
+   连带修正：wheel 重置时钟改为 **re-base 到 wheel 事件时间戳**
+   （`raf_loop.rs` on_wheel_event），闲置期时间不得记入动画——旧清零 +
+   陈旧 request 时间戳的 preview advance 曾把单 tick wheel 的 visual
+   一帧内瞬移到 target（`zoom_wheel_raf_behavior` 契约红灯暴露）。
+
+**新契约**（`zoom_reknock_cadence.spec.ts` 重校 + 两颗新牙）：
+- `maxTailStretch ≤ 6%`（红 13.95% → 绿 3.2–3.8%，五轮稳定）；
+- `tailEaseMedianRate ≥ 16/s`（红 13.3 → 绿 17.4–19.7/s）；
+- `MIN_COMPLETIONS` 36 → 20（渲染量与尾速成反比 + 机器负载敏感，
+  降为灾难静默 sanity 地板；判别力移至上述两断言）；
+- `settleLatency ≤ 650` 改从**实际最后 wheel 派发时刻**起算
+  （setInterval 漂移 ±300ms 曾污染度量），红→绿 442/502/557ms。
+
+**门禁**：core 279/279（+5：raw 复用 3 + 子步/墙钟 2）、clippy 双目标
+0、wasm-pack 25/25（+1 wasm 目标尾档节奏测试）、tsc 0、vitest 29 文件、
+zoom 全套件 **24/24**（含 wheel 契约复绿）。

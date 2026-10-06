@@ -24,3 +24,5 @@ pub use zoom_controller::{
     take_cancel_pending_render, take_ready_committed_frame, PreviewHostStepRequest,
     PreviewHostStepResult, WheelZoomHostRequest, WheelZoomHostResult,
 };
+#[cfg(test)]
+mod raf_pacing_tests;

@@ -190,7 +190,14 @@ pub fn on_wheel_event(input: WheelEventInput) -> WheelEventOutput {
         let result = resolve_wheel_zoom_request(&request, s.visual_layout.as_ref());
 
         s.target_zoom = result.target_zoom;
-        s.last_animation_timestamp_ms = 0.0;
+        // Re-base the animation clock to the WHEEL EVENT's timestamp: the RAF
+        // loop may have been parked for seconds, and the first post-wheel
+        // advance must charge only the time since the gesture started — never
+        // the idle gap (the old 0.0 reset made the first advance fall into the
+        // default-dt branch, while any preview-path advance with a stale
+        // request timestamp charged the whole idle to the ease and snapped the
+        // visual to target in one frame — 2026-10-07 wheel-contract forensics).
+        s.last_animation_timestamp_ms = input.timestamp_ms;
 
         // ── Virtual zoom: immediately apply target layout ──
         // Cursor-anchored: the page point under the cursor stays put, so zoom

@@ -7,7 +7,12 @@ const MAX_STORED_BASE_FRAME_KEYS: usize = 4;
 const MAX_STORED_DETAIL_FRAME_KEYS: usize = 12;
 const BASE_LAYER_PREVIEW_REUSE_RATIO: f32 = 0.18;
 const BASE_LAYER_SETTLED_REUSE_RATIO: f32 = 0.02;
-const DETAIL_TILE_PREVIEW_REUSE_RATIO: f32 = 0.12;
+/// Detail reuse tolerance. Judged on RAW zooms (display vs the tile's actual
+/// render zoom) — see DetailTileCacheEntry::render_zoom. 3.5% = the visible
+/// blur budget (same as the settled ratio): in the direct-render world a
+/// fresh viewport patch costs ~5ms, so tolerating a 12% stretched bitmap to
+/// save one render only buys sustained visible blur (2026-10-07 tail hole).
+const DETAIL_TILE_PREVIEW_REUSE_RATIO: f32 = 0.035;
 const DETAIL_TILE_SETTLED_REUSE_RATIO: f32 = 0.035;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -24,6 +29,14 @@ pub struct BaseLayerCacheEntry {
 pub struct DetailTileCacheEntry {
     pub key: String,
     pub cache_zoom: f32,
+    /// The zoom the bitmap was ACTUALLY rendered at (direct-render frames
+    /// render at exact visual, not the quantized band). Reuse decisions must
+    /// judge the real on-screen stretch against this value — comparing
+    /// quantized bands hides up to a full band-step of real stretch (the
+    /// 2026-10-07 tail hole: 5.278/4.6183 = 14.3% real stretch read as
+    /// 5.22/4.68 = 11.5% quantized, inside the old 12% tolerance).
+    #[serde(default)]
+    pub render_zoom: f32,
     #[serde(default)]
     pub scene_key: String,
     pub tile_left: f32,
@@ -146,10 +159,22 @@ pub fn reusable_base_layer_is_displayed(
     }
 }
 
+/// The zoom a tile's bitmap was actually painted at. Entries rendered before
+/// the raw-zoom bookkeeping (or deserialized without it) fall back to their
+/// quantized band — the closest available approximation.
+pub fn detail_tile_render_zoom(tile: &DetailTileCacheEntry) -> f32 {
+    if tile.render_zoom.is_finite() && tile.render_zoom > 0.0 {
+        tile.render_zoom
+    } else {
+        tile.cache_zoom
+    }
+}
+
 pub fn find_reusable_detail_tile(
     state: &HostPresentState,
     scene_key: &str,
     cache_zoom: f32,
+    display_zoom: f32,
     visible_left: f32,
     visible_top: f32,
     visible_right: f32,
@@ -202,7 +227,7 @@ pub fn find_reusable_detail_tile(
         &state.active_detail_tile,
         &state.recent_detail_tiles,
         scene_key,
-        cache_zoom,
+        display_zoom,
         visible_left,
         visible_top,
         visible_right,
@@ -348,13 +373,19 @@ fn best_matching_detail_tile(
     active: &Option<DetailTileCacheEntry>,
     recent: &[DetailTileCacheEntry],
     scene_key: &str,
-    target_zoom: f32,
+    display_zoom: f32,
     visible_left: f32,
     visible_top: f32,
     visible_right: f32,
     visible_bottom: f32,
     allowed_ratio: f32,
 ) -> Option<DetailTileCacheEntry> {
+    // The stretch that matters is the one the user SEES: raw display zoom vs
+    // the zoom the candidate bitmap was painted at. Quantized bands can hide
+    // up to a band-step of real stretch behind an artificially small ratio.
+    let real_stretch = |tile: &DetailTileCacheEntry| {
+        cache_zoom_ratio_delta(detail_tile_render_zoom(tile), display_zoom)
+    };
     let mut candidates = Vec::new();
     if let Some(active) = active.as_ref() {
         candidates.push(active.clone());
@@ -371,11 +402,11 @@ fn best_matching_detail_tile(
                     visible_right,
                     visible_bottom,
                 )
-                && cache_zoom_ratio_delta(tile.cache_zoom, target_zoom) <= allowed_ratio
+                && real_stretch(tile) <= allowed_ratio
         })
         .min_by(|left, right| {
-            cache_zoom_ratio_delta(left.cache_zoom, target_zoom)
-                .partial_cmp(&cache_zoom_ratio_delta(right.cache_zoom, target_zoom))
+            real_stretch(left)
+                .partial_cmp(&real_stretch(right))
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
 }
@@ -465,5 +496,84 @@ mod tests {
             Some(&reusable),
             Some(&active)
         ));
+    }
+
+    fn detail_tile(key: &str, cache_zoom: f32, render_zoom: f32) -> DetailTileCacheEntry {
+        DetailTileCacheEntry {
+            key: key.to_string(),
+            cache_zoom,
+            render_zoom,
+            scene_key: "scene-a".to_string(),
+            // 200px overscan on every side so a (200..1900, 200..2500) visible
+            // rect clears the 96px DETAIL_TILE_REUSE_MARGIN inset.
+            tile_left: 0.0,
+            tile_top: 0.0,
+            tile_width: 2200.0,
+            tile_height: 2800.0,
+        }
+    }
+
+    /// The 2026-10-07 tail hole: the active tile was painted at raw 4.6183,
+    /// the visual converged to 5.278 (real stretch 14.3%) while the quantized
+    /// bands (4.68 vs 5.22) sat within the old 12% tolerance. The raw-zoom
+    /// reuse check must decline and force a fresh render.
+    #[test]
+    fn raw_stretch_beyond_budget_declines_quantized_band_reuse() {
+        let state = HostPresentState {
+            active_detail_tile: Some(detail_tile(
+                "doc.pdf|1|scene-a|detail|4.6800|1.2500|0|0|2000|2600",
+                4.68,
+                4.6183,
+            )),
+            ..Default::default()
+        };
+        // Quantized ratio 5.22/4.68 = 11.5% (old policy: reuse); raw ratio
+        // 5.278/4.6183 = 14.3% (must render).
+        let found = find_reusable_detail_tile(
+            &state,
+            "scene-a",
+            5.22,
+            5.278,
+            200.0,
+            200.0,
+            1900.0,
+            2500.0,
+            false,
+        );
+        assert!(found.is_none(), "14.3% raw stretch must not be reused");
+    }
+
+    /// Within the visible-blur budget the active tile is still reusable —
+    /// the tolerance keeps legitimate same-band drift from render-storming.
+    #[test]
+    fn raw_stretch_within_budget_reuses_active_tile() {
+        let state = HostPresentState {
+            active_detail_tile: Some(detail_tile(
+                "doc.pdf|1|scene-a|detail|5.2200|1.2500|0|0|2000|2600",
+                5.22,
+                5.15,
+            )),
+            ..Default::default()
+        };
+        let found = find_reusable_detail_tile(
+            &state,
+            "scene-a",
+            5.22,
+            5.278,
+            200.0,
+            200.0,
+            1900.0,
+            2500.0,
+            false,
+        );
+        assert!(found.is_some(), "2.5% raw stretch is inside the budget");
+    }
+
+    /// Legacy entries deserialized without render_zoom fall back to their
+    /// quantized band instead of being treated as rendered at 0.
+    #[test]
+    fn missing_render_zoom_falls_back_to_cache_zoom() {
+        let tile = detail_tile("k", 4.68, 0.0);
+        assert!((detail_tile_render_zoom(&tile) - 4.68).abs() < 0.0001);
     }
 }

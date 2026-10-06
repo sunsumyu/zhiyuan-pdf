@@ -30,8 +30,25 @@ const GESTURE_END_MS = BURST_STEPS * BURST_GAP_MS;
 const OBSERVE_MS = 3000;
 
 const CADENCE_MAX_GAP_MS = 250;   // pre-fix max measured gap: 634ms
-const MIN_COMPLETIONS = 36;       // pre-fix ~32-34 (2% gate sawtooth); post-fix 38-43
-const SETTLE_MAX_LATENCY_MS = 650; // pre-fix ~860ms (9/s tail crawl)
+// Sanity floor only. The discriminative metrics are settleLatency (below) and
+// MAX_TAIL_STRETCH: render volume scales INVERSELY with tail speed (the
+// 2026-10-07 tail-tier raise 14→20/s intentionally renders fewer, fresher
+// frames), and the absolute count swings with machine load (measured 26-43
+// across builds). The floor only catches catastrophic render silence.
+const MIN_COMPLETIONS = 20;       // post-raise world: 26+ measured; pre-fix 32-34
+const SETTLE_MAX_LATENCY_MS = 650; // pre-fix ~860ms (9/s tail crawl); 14/s era measured 570-585. The 2026-10-07 raise (14→20/s) is pinned by the ease-rate assertion below — this latency bound stays at 650 because the nominal-wheel measurement absorbs ±150ms of setInterval tick drift plus the settle-render tail.
+// The tail band (gap ≤0.15) must deliver its configured 20/s pace in WALL
+// CLOCK. Pre-fix (2026-10-07): the dt clamp (1/24) under-advanced slow frames
+// — at ~17fps the tail ran at 13-16/s measured. Sub-stepped integration
+// restores the configured pace; assert the median rate.
+const TAIL_EASE_MIN_MEDIAN_RATE = 16.0;
+// The on-screen patch must never stretch past the visible-blur budget while
+// converging. Pre-fix (2026-10-07 forensics): the final-band reuse decline let
+// the ACTIVE tile's bitmap stretch ~14% (5.278/4.6183) for the whole ~570ms
+// tail hole — quantized-band reuse compared 5.22/4.68 = 11.5% ≤ 12% and
+// declined to render. Raw-zoom reuse (render_zoom) must bound this ≤6%
+// (3.5% reuse budget + 1 direct-render latency tick).
+const MAX_TAIL_STRETCH = 0.06;
 
 describe('Reknock cadence contract (blur-gate rhythm floor)', () => {
     before(async () => {
@@ -96,7 +113,13 @@ describe('Reknock cadence contract (blur-gate rhythm floor)', () => {
             };
             let i = 0;
             const timer = setInterval(() => {
-                fire(-120); i += 1; if (i >= 16) clearInterval(timer);
+                fire(-120);
+                // Stamp the ACTUAL dispatch time — setInterval drifts under
+                // load (measured ±300ms across 16 ticks), and a nominal
+                // t0+1920 reference makes settleLatency measure the drift
+                // instead of the settle.
+                w.__rc.lastWheelAt = performance.now();
+                i += 1; if (i >= 16) clearInterval(timer);
             }, 120);
             void gestureEnd;
         }, GESTURE_END_MS);
@@ -152,11 +175,48 @@ describe('Reknock cadence contract (blur-gate rhythm floor)', () => {
         console.log(`[cadence] maxGap=${maxGap}ms (informational)`);
         expect(completions.length).toBeGreaterThanOrEqual(MIN_COMPLETIONS);
 
+        // Tail stretch contract: the on-screen bitmap (lastR) must track the
+        // converging visual within the visible-blur budget for every moving
+        // frame. Pre-fix this peaked at ~14% (final-band reuse decline).
+        const stretches: number[] = [];
+        for (const f of frames) {
+            if (!f.moving || f.lastR <= 0) continue;
+            stretches.push(Math.abs(f.vis / f.lastR - 1));
+        }
+        const maxStretch = stretches.length ? Math.max(...stretches) : 0;
+        console.log(`[cadence] maxTailStretch=${(maxStretch * 100).toFixed(2)}% (limit ≤${MAX_TAIL_STRETCH * 100}%)`);
+        expect(maxStretch).toBeLessThanOrEqual(MAX_TAIL_STRETCH);
+
+        // Tail ease-rate contract: the configured 20/s tail tier must be
+        // delivered in wall clock (dt-clamp regression guard).
+        const movingFrames = frames.filter(
+            (f) => f.moving && f.target - f.vis > 0 && f.target - f.vis < 0.15,
+        );
+        const rates: number[] = [];
+        for (let i = 1; i < movingFrames.length; i++) {
+            const dt = (movingFrames[i].t - movingFrames[i - 1].t) / 1000;
+            if (dt <= 0 || dt > 0.12) continue;
+            const r =
+                Math.log(
+                    (movingFrames[i - 1].target - movingFrames[i - 1].vis) /
+                        (movingFrames[i].target - movingFrames[i].vis),
+                ) / dt;
+            if (Number.isFinite(r) && r > 0) rates.push(r);
+        }
+        if (rates.length >= 5) {
+            const median = [...rates].sort((a, b) => a - b)[Math.floor(rates.length / 2)];
+            console.log(
+                `[cadence] tailEaseMedianRate=${median.toFixed(1)}/s over ${rates.length} samples (limit ≥${TAIL_EASE_MIN_MEDIAN_RATE})`,
+            );
+            expect(median).toBeGreaterThanOrEqual(TAIL_EASE_MIN_MEDIAN_RATE);
+        }
+
         // Settle latency: the content must finalize within SETTLE_MAX_LATENCY_MS
-        // of the last wheel (pre-fix ~860ms: the 9/s tail band crawled the last
-        // ≤0.15 zoom for ~550ms before the settle render).
-        const t0: number = await browser.execute(() => (window as any).__rc.t0);
-        const lastWheel = t0 + GESTURE_END_MS;
+        // of the last ACTUAL wheel dispatch (pre-fix ~860ms: the 9/s tail band
+        // crawled the last ≤0.15 zoom for ~550ms before the settle render).
+        const lastWheel = await browser.execute(() =>
+            (window as any).__rc.lastWheelAt ?? 0,
+        );
         const lastCompletion = completions[completions.length - 1];
         const settleLatency = lastCompletion - lastWheel;
         console.log(`[cadence] settleLatency=${settleLatency}ms (limit ≤${SETTLE_MAX_LATENCY_MS})`);

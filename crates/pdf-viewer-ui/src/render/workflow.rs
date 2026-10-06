@@ -54,6 +54,7 @@ pub fn settle_render_frame_inner(
                     DetailTileCacheEntry {
                         key: frame_plan.detail_cache_key.clone(),
                         cache_zoom: frame_plan.detail_cache_zoom,
+                        render_zoom: frame_plan.detail_render_zoom,
                         scene_key: frame_plan.render_scene_key.clone(),
                         tile_left: frame_plan.tile_left,
                         tile_top: frame_plan.tile_top,
