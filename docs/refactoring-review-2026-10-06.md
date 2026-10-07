@@ -20,7 +20,7 @@
 | 2 | `src/bridge/render/vector_host.ts:411` | stale 预中止无条件 console.log | ✅ 转 emitPdfDiagnostic DEBUG（ADR-0022） |
 | 3 | `src/bridge/render/vector_page_bundle.ts:323` | bundle 加载 stale 中止无条件 console.log | ✅ 同上 |
 | 4 | `src/main.ts:8` | dev 探针 verify_editor_bugs 无条件打进生产 bundle | ✅ 改 import.meta.env.DEV 条件动态导入，实测生产 bundle 不含 |
-| 5 | `tile_layer.ts:302/708`、`zoom_controller.ts:110` | getBoundingClientRect 旁路 ViewportGeometry（热路径 4 处） | ⏳ 根因是 Owner 缺 `readPageViewportOffset()` 接口——补全抽象后替换（第三批） |
+| 5 | `tile_layer.ts:302/708`、`zoom_controller.ts:110` | getBoundingClientRect 旁路 ViewportGeometry（热路径 4 处） | ✅ Owner 扩 `readViewportRect()` / `readPageViewportOffset()`（2026-10-07，ADR-0014 修订注记），3 处改走 owner；契约补源扫描 |
 | 6 | `vector_canvas_host.ts:118-119` | backCanvas left/top 与 DetailOverlayOwner 双写者（ADR-0024 批准的时序契约） | ⏳ 呈现公式收拢时合一（第二批） |
 
 ## 二、主要坏味道（按书中目录）
@@ -124,6 +124,7 @@ Reference + thread_local 归位）。**
 - **第二批（结构）**：✅ 呈现公式收拢 present_math（2026-10-06）；⏳ 拆
   renderVectorPageWithPlan；⏳ RENDER_STATE<serde_json::Value> 类型化；
   backCanvas left/top 双写者合一（present_math 已铺路，涉及时序契约单独循环）。
-- **第三批（抽象补全）**：ViewportGeometry 补 readPageViewportOffset()；
-  ZOOM_STATE 写入口 pub(crate) 化；shim/别名/deprecated 清退（先补哨兵）；
-  window 全局收拢；tile_v2/legacy 改名。
+- **第三批（抽象补全）**：✅ ViewportGeometry 补 `readViewportRect()` /
+  `readPageViewportOffset()`（2026-10-07，消 §一.5 的 4 处热路径旁路）；
+  ⏳ ZOOM_STATE 写入口 pub(crate) 化；⏳ shim/别名/deprecated 清退
+  （先补哨兵）；⏳ window 全局收拢；⏳ tile_v2/legacy 改名。

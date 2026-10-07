@@ -297,19 +297,17 @@ export function createTileLayer(deps: TileLayerDeps): TileLayer {
     }
 
     function scheduleViewportTiles(zs: TileZoomState, page: number): void {
-        const container = deps.getVectorContainer();
-        const scroller = deps.getScrollContainer();
-        if (!container || !scroller) return;
-        const cRect = container.getBoundingClientRect();
-        const sRect = scroller.getBoundingClientRect();
-        if (cRect.width <= 0 || cRect.height <= 0) return;
+        // ADR-0014: the container-relative visible window comes from the
+        // viewport-geometry owner, not a raw getBoundingClientRect here.
+        const off = getViewportGeometry().readPageViewportOffset();
+        if (off.pageWidth <= 0 || off.pageHeight <= 0) return;
 
         // Visible window of the page in display space (s ≈ 1 at settle, where
         // scheduling happens; container rect is post-transform = display).
-        const vx = sRect.left - cRect.left;
-        const vy = sRect.top - cRect.top;
-        const vw = Math.max(1, sRect.width);
-        const vh = Math.max(1, sRect.height);
+        const vx = off.x;
+        const vy = off.y;
+        const vw = off.w;
+        const vh = off.h;
 
         scheduledPage = page;
         scheduledZoom = zs.targetZoom;
@@ -705,27 +703,20 @@ export function createTileLayer(deps: TileLayerDeps): TileLayer {
         if (scheduleStale) {
             scheduleViewportTiles(zs, page);
         } else {
-            const container = deps.getVectorContainer();
-            const scroller = deps.getScrollContainer();
-            if (container && scroller) {
-                const cRect = container.getBoundingClientRect();
-                const sRect = scroller.getBoundingClientRect();
-                if (cRect.width > 0 && cRect.height > 0) {
-                    const vx = sRect.left - cRect.left;
-                    const vy = sRect.top - cRect.top;
-                    const vw = Math.max(1, sRect.width);
-                    const vh = Math.max(1, sRect.height);
-                    const sv = scheduledViewport;
-                    const moved =
-                        !!sv && (
-                            Math.abs(vx - sv.x) > VIEWPORT_MOVE_EPS ||
-                            Math.abs(vy - sv.y) > VIEWPORT_MOVE_EPS ||
-                            Math.abs(vw - sv.w) > VIEWPORT_MOVE_EPS ||
-                            Math.abs(vh - sv.h) > VIEWPORT_MOVE_EPS
-                        );
-                    if (moved) {
-                        scheduleViewportTiles(zs, page);
-                    }
+            // ADR-0014: the moved-detection reads the same owner offset as the
+            // scheduler, so the two can never disagree about the visible window.
+            const off = getViewportGeometry().readPageViewportOffset();
+            if (off.pageWidth > 0 && off.pageHeight > 0) {
+                const sv = scheduledViewport;
+                const moved =
+                    !!sv && (
+                        Math.abs(off.x - sv.x) > VIEWPORT_MOVE_EPS ||
+                        Math.abs(off.y - sv.y) > VIEWPORT_MOVE_EPS ||
+                        Math.abs(off.w - sv.w) > VIEWPORT_MOVE_EPS ||
+                        Math.abs(off.h - sv.h) > VIEWPORT_MOVE_EPS
+                    );
+                if (moved) {
+                    scheduleViewportTiles(zs, page);
                 }
             }
         }

@@ -97,3 +97,63 @@ createViewportGeometry({ getScrollContainer }): {
 2. `present`/LAYOUT 通道的 INFO 事件仍逐条 IPC（~79ms/手势），可批量化。
 3. `buildRequest` 的 `scrollLeft/scrollTop` 读取（~62ms/手势）是脏布局下的
    固有 reflow，根治需"读写分批"（reads-before-writes）重构，另立 ADR。
+
+## 修订注记（2026-10-07）— 补 offset 读口，消 4 处热路径旁路
+
+### 缘起
+
+重构审查报告 §一.5（2026-10-06）指出：本 ADR 只把 scroll container 的
+**尺寸**（`clientWidth/Height` + dpr）收进了 owner，**偏移**读却仍散落热路径
+——`tile_layer.ts:302/708`（可见窗口调度 + moved 检测）与
+`zoom_controller.ts:110`（wheel 事件锚点）各持一份原始
+`getBoundingClientRect()`。违反铁律 §2「每项几何能力只有一个 writer/reader」：
+同一个"容器相对可见窗口"被三处独立重算。
+
+### 决定：owner 扩两个**新鲜**读口
+
+```ts
+readViewportRect(): { left, top, width, height }                 // scroll container 客户矩形
+readPageViewportOffset(): { x, y, w, h, pageWidth, pageHeight }  // 页面容器相对可见窗口
+```
+
+- `readViewportRect()` 取代 `zoom_controller` 的 `scrollContainer.getBoundingClientRect()`；
+  其尺寸部分改走既有缓存 `read()`（尺寸缓存语义不变）。
+- `readPageViewportOffset()` 取代 tile_layer 两处 `sRect.left − cRect.left` 组合，
+  并顺带返回 `pageWidth/pageHeight`（原 `cRect.width/height`，调用方以它判空返回）。
+
+### 为什么这两个读口**不缓存**（与 `read()` 的关键区别）
+
+尺寸只在 resize/侧栏切换时变（帧边界可失效）；**偏移依赖 scroll 位置**——
+页面容器在固定 scroll container 内随滚动滑动，其客户矩形**逐帧移动**。而
+scroll 由 Rust 跨语言直接写（`raf_loop` 锚点滚动、`raf_committed` 提交帧；
+见 ADR-0020「为什么不引入 scroll 缓存 owner」），TS 侧**没有**失效信号。若把
+offset 也帧缓存，tile_layer 的 moved 检测会冻结、漏判本帧发生的滚动——
+正是 ADR-0020 拒绝 scroll 缓存 owner 的同一理由。故 offset 读口每次**新鲜**
+测量（两读/调用，与旧内联代码等量，零新增 reflow）。
+
+### 正确性论证（等价替换）
+
+- `scheduleViewportTiles`：旧 `cRect.width<=0` 早退 → 新 `off.pageWidth<=0`；
+  `vx=sRect.left−cRect.left` → `off.x`；`vw=Math.max(1,sRect.width)` → `off.w`
+  （`off.w` 已在 owner 内 `max(1,·)`）。逐值等价。
+- `tick` moved 检测：旧 else 分支读同两 rect 组合，新读同一 owner 方法——
+  两个消费者现**共用同一读数**，不可能再对"可见窗口"产生分歧。
+- `zoom_controller`：`viewportX=clientX−rect.left` 用 `readViewportRect().left`；
+  `viewportWidth=clientWidth||rect.width` 用 `read().width||rect.width`。等价。
+
+### 验证
+
+- 契约 `src/__tests__/viewport_geometry.test.ts`：新增 4 例（`readViewportRect`
+  取值、`readPageViewportOffset` 组合、**新鲜性**——改容器 left 无需
+  `invalidate()` 即反映、无容器降级 page 0）+ 1 例源扫描（tile_layer /
+  zoom_controller 均无 `getBoundingClientRect(`，且各调对应新方法）。
+- 门禁见 HANDOFF 同批记录（vitest/tsc + zoom E2E 全套件）。
+
+### 附带更正
+
+本 ADR 上文「`invalidate()` 由帧边界驱动：窗口 `resize` 监听 + tile 层 rAF
+tick 首行」的**后半句与现状不符**：grep 全仓 `invalidateViewportGeometry` /
+`.invalidate()`，viewer-geometry 的失效点只有 `main.ts`（侧栏切换）与
+tile_layer 的 `resize` 监听，**无 per-frame invalidate**。尺寸缓存的实际
+失效边界 = resize / 侧栏切换（二者皆非热路径），这也正是尺寸可缓存、
+offset 不可缓存的分界。源码头注释已同步更正。

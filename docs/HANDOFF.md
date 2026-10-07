@@ -4,6 +4,45 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-07（第三批抽象项）— ViewportGeometry 补 offset 读口，消 4 处热路径旁路（ADR-0014 修订）
+
+- **立项**：立项报告 §一.5（死门禁违例）。ADR-0014 只把 scroll container
+  的**尺寸**收进 owner，**偏移**读仍散落热路径——`tile_layer.ts:302/708`
+  （可见窗口调度 + moved 检测）、`zoom_controller.ts:110`（wheel 锚点）各持
+  一份原始 `getBoundingClientRect()`，违反铁律 §2。
+- **红灯契约先行**：`src/__tests__/viewport_geometry.test.ts` 扩 5 例——
+  `readViewportRect` 取值、`readPageViewportOffset` 组合（x=sRect.left−cRect.left
+  等）、**新鲜性**（改容器 left 无需 `invalidate()` 即反映）、无容器降级
+  page 0、源扫描（tile_layer / zoom_controller 无 `getBoundingClientRect(`）。
+  先红 5/10 → 实现后 10/10 绿。
+- **最小实现**（owner + 3 处）：owner 加 `getPageContainer` dep + 两方法。
+  **关键设计：offset 读口不缓存**——尺寸只随 resize/侧栏变（帧边界可失效），
+  但偏移依赖 scroll 位置（页面容器在固定 scroller 内随滚动滑动），而 scroll
+  由 Rust 跨语言直接写（ADR-0020），TS 无失效信号；帧缓存会冻结 tile_layer
+  的 moved 检测、漏判本帧滚动。故两读口每次新鲜测量（与旧内联代码等量，
+  零新增 reflow）。等价替换逐值论证见 ADR-0014 修订注记。
+- **门禁**：core 279（未触 Rust）、vitest **178/178**（173+5 新）、tsc 0、
+  wasm 重建、**聚焦 E2E 6/6**（tile_layer / page_presentation_runtime /
+  zoom_tile_layer_gesture / zoom_tile_band_uniformity /
+  zoom_detail_overlay_geometry / zoom_wheel_raf_behavior，1m42s）。
+- **全量套件 18/19，唯一红 = `zoom_reknock_cadence` 壁钟节奏断言，已同法证伪**：
+  该 spec 断言 tail 缓动**壁钟速率** ≥16/s 与 settleLatency ≤650ms（Rust RAF
+  动画属性，与本改动的 DOM 几何读无关）。**同构建 A/B（stash 我的源码→重建→
+  跑同一 spec ×7）**：基线亦红——run4 rate **13.8/s**、run7 settleLatency
+  **680.6ms**（+ 1 次 tauri-driver 端口 harness flake）；我的构建 13.8–14.3/s、
+  679ms。**两侧同型失败，且几何断言 `maxTailStretch` 两侧恒绿（3.3–3.8%）**。
+  机况佐证：同一 19-spec 套件当日早些 3m07s → 本次 6m43s（~2× 慢）。
+  结论：**既有壁钟抖动 flake，非本改动引入**（方法论同 ADR-0025/0027 同构建
+  A/B）。该 spec 的壁钟阈值在慢机上是已知风险点，未在本循环调参（避免用
+  放宽阈值掩盖问题；如需，应另立循环钉死机况基线）。
+- **运维坑（本循环踩到）**：(a) 单跑 E2E 亦会被机况拖慢，壁钟断言型契约
+  （cadence）在负载下会假红——判红先看是几何断言还是壁钟断言；(b) A/B 须
+  连测试文件一起 stash（红灯契约引用新方法，否则基线 `tsc` 编不过、
+  `e2e:build` 失败）。
+- **下一循环候选**：§六 第三批余项——ZOOM_STATE 写入口 pub(crate) 化、
+  shim/别名/deprecated 清退（先补哨兵）、window 全局收拢、tile_v2/legacy
+  改名；② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-07（治理项批次）— 探针退出门禁 + CI 补 wasm 契约 + msedgedriver 出库
 
 - **立项来源**：`docs/refactoring-review-2026-10-06.md` §六 第三批「治理项」。

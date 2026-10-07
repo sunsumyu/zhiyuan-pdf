@@ -14,6 +14,7 @@
 
 import { logPdfLayoutTrace } from '../render/layout_trace';
 import { emitPdfDiagnostic } from '../shared/diagnostics';
+import { getViewportGeometry } from '../viewer/viewport_geometry';
 
 type AnchorViewportLayout = {
     hostWidth: number;
@@ -107,7 +108,10 @@ export function createZoomController(deps: ZoomControllerDeps): ZoomController {
             event.stopPropagation();
             event.stopImmediatePropagation();
 
-            const rect = scrollContainer.getBoundingClientRect();
+            // ADR-0014: viewport geometry (position + size) comes from its
+            // single owner, not a raw getBoundingClientRect here.
+            const rect = getViewportGeometry().readViewportRect();
+            const vp = getViewportGeometry().read();
 
             // Collect raw DOM values — Rust does all computation
             const input: WheelEventInput = {
@@ -115,8 +119,8 @@ export function createZoomController(deps: ZoomControllerDeps): ZoomController {
                 // Cursor position within the viewport — used for anchor computation
                 viewportX: event.clientX - rect.left,
                 viewportY: event.clientY - rect.top,
-                viewportWidth: scrollContainer.clientWidth || rect.width || 0,
-                viewportHeight: scrollContainer.clientHeight || rect.height || 0,
+                viewportWidth: vp.width || rect.width || 0,
+                viewportHeight: vp.height || rect.height || 0,
                 pageWidth: deps.getCurrentPageWidth(),
                 pageHeight: deps.getCurrentPageHeight(),
                 scrollLeft: scrollContainer.scrollLeft,

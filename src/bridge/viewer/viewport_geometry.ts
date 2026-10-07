@@ -9,13 +9,26 @@
 // a frame it must be measured once and shared.
 //
 // Owner contract:
-//   - read()       — cached; measures only when invalidated. The ONLY geometry
-//                    read on hot paths.
-//   - invalidate() — mark dirty; the next read() re-measures.
+//   - read()                   — cached; measures only when invalidated. The
+//                                layout-stable size read on hot paths.
+//   - readViewportRect()       — the scroll container's client rect (position
+//                                + border-box size). FRESH: never cached.
+//   - readPageViewportOffset() — the container-relative visible window in
+//                                display space (what the tile scheduler feeds
+//                                Rust). FRESH: never cached.
+//   - invalidate()             — mark the size cache dirty; the next read()
+//                                re-measures.
 //
-// Frame boundary: the tile layer's rAF tick calls invalidate() at the top of
-// every frame, and a window resize listener invalidates immediately, so a size
+// Frame boundary: a window resize listener invalidates immediately, so a size
 // change is absorbed within the same frame it happens.
+//
+// Why the offset reads are FRESH, not cached (ADR-0014 amendment 2026-10-07):
+// the offset depends on scroll position — the page container slides inside the
+// fixed scroll container as the user scrolls, so its client rect moves. Rust
+// writes scroll directly across the language boundary (ADR-0020), so TS has no
+// invalidation signal for it; a frame-cached offset would freeze the tile
+// layer's moved-detection and miss a scroll that happened this frame. Only the
+// layout-stable size (resize / sidebar-driven) is cacheable.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type ViewportGeometry = {
@@ -24,15 +37,44 @@ export type ViewportGeometry = {
     dpr: number;
 };
 
+/** A scroll-container client rect (viewport-relative position + border-box size). */
+export type ViewportRect = {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+};
+
+/**
+ * The page container's visible window relative to the page container itself,
+ * in display space — the geometry the tile scheduler hands to Rust. `x`/`y`
+ * are the scroll container's top-left in page-container coordinates; `w`/`h`
+ * the visible window size; `pageWidth`/`pageHeight` the container's rendered
+ * size (0 when there is no container, so callers can early-return).
+ */
+export type ViewportOffset = {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    pageWidth: number;
+    pageHeight: number;
+};
+
 export type ViewportGeometryOwner = {
-    /** Current viewport geometry (cached within a frame). */
+    /** Current viewport size + dpr (cached within a frame). */
     read(): ViewportGeometry;
-    /** Mark the cache dirty; the next read() re-measures. */
+    /** The scroll container's client rect (fresh — never cached). */
+    readViewportRect(): ViewportRect;
+    /** The page container's visible window (fresh — never cached). */
+    readPageViewportOffset(): ViewportOffset;
+    /** Mark the size cache dirty; the next read() re-measures. */
     invalidate(): void;
 };
 
 type Deps = {
     getScrollContainer: () => HTMLElement | null;
+    getPageContainer: () => HTMLElement | null;
 };
 
 export function createViewportGeometry(deps: Deps): ViewportGeometryOwner {
@@ -59,10 +101,37 @@ export function createViewportGeometry(deps: Deps): ViewportGeometryOwner {
         return cached;
     }
 
+    function readViewportRect(): ViewportRect {
+        const el = deps.getScrollContainer();
+        if (!el) return { left: 0, top: 0, width: 0, height: 0 };
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+    }
+
+    function readPageViewportOffset(): ViewportOffset {
+        const scroller = deps.getScrollContainer();
+        const container = deps.getPageContainer();
+        if (!scroller || !container) {
+            return { x: 0, y: 0, w: 0, h: 0, pageWidth: 0, pageHeight: 0 };
+        }
+        const sRect = scroller.getBoundingClientRect();
+        const cRect = container.getBoundingClientRect();
+        return {
+            x: sRect.left - cRect.left,
+            y: sRect.top - cRect.top,
+            w: Math.max(1, sRect.width),
+            h: Math.max(1, sRect.height),
+            pageWidth: cRect.width,
+            pageHeight: cRect.height,
+        };
+    }
+
     return {
         read(): ViewportGeometry {
             return cached ?? measure();
         },
+        readViewportRect,
+        readPageViewportOffset,
         invalidate(): void {
             cached = null;
         },
@@ -72,7 +141,7 @@ export function createViewportGeometry(deps: Deps): ViewportGeometryOwner {
 // ─── DOM-resolved singleton ────────────────────────────────────────────────
 // One owner per scroll-container element; a rebuilt host gets a fresh owner.
 
-import { getScrollContainer as getScrollContainerEl } from './pdf_viewer_dom';
+import { getScrollContainer as getScrollContainerEl, getVectorContainer as getPageContainerEl } from './pdf_viewer_dom';
 
 let singleton: { el: HTMLElement; owner: ViewportGeometryOwner } | null = null;
 
@@ -87,10 +156,16 @@ export function getViewportGeometry(): ViewportGeometryOwner {
         return singleton.owner;
     }
     if (el) {
-        singleton = { el, owner: createViewportGeometry({ getScrollContainer: () => el }) };
+        singleton = {
+            el,
+            owner: createViewportGeometry({
+                getScrollContainer: () => el,
+                getPageContainer: getPageContainerEl,
+            }),
+        };
         return singleton.owner;
     }
-    return createViewportGeometry({ getScrollContainer: () => null });
+    return createViewportGeometry({ getScrollContainer: () => null, getPageContainer: getPageContainerEl });
 }
 
 /** Drop the singleton (test/reset hook). */
