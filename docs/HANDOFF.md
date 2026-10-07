@@ -4,6 +4,39 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-07 — #1 复验关闭 + 收敛尾提速循环 + E2E 基建修复
+
+- **#1（视频手势中双影/灰带）关闭**：用户录屏 30fps 逐帧鉴别（构建链
+  mtime 实证：HEAD 15:38 < 构建 21:27 < 录屏 23:17）——持久型双影/灰带
+  未复现，三段静止窗全净，运动帧伪影全瞬态（设计内模糊拖尾 + 疑似
+  编码器残影）。postmortem
+  `docs/bug-postmortems/2026-10-07-gesture-window-recheck.md`。
+- **收敛尾提速修复循环**（用户报"松手后 ~0.6–0.8s 才定格"）——红灯契约
+  揪出三个叠加根因，全修：
+  1. detail 补丁复用判定改 **raw 缩放**（量化比较把 14.3% 真实拉伸读作
+     11.5% 可复用，末档静默窗持续超预算模糊），容差 0.12→0.035；
+  2. 缓动积分改**子步精确**（dt 钳制 1/24 在 ~17fps 直渲尾吞掉配置速率，
+     20/s 实测 13–16/s），尾档 14→20/s；
+  3. 移除 `commit_rendered_zoom` 的动画时钟重置（每次渲染完成欠推进
+     一帧）+ wheel 时钟 re-base 到事件时间戳（单 tick wheel 瞬移回归被
+     `zoom_wheel_raf_behavior` 契约抓住）。
+  实测：maxTailStretch 13.95%→3.2–3.8%，尾段速率→17.4–19.7/s，
+  settleLatency（改实际 wheel 时刻起算）442–557ms（14/s 时代 570–585）。
+- **E2E 基建修复两件**（全量套件 31 spec 首次全量跑出的账外问题）：
+  `zoom_wheel_raf_behavior` 固定 +20ms 采样窗改次序不变式（提速后重排
+  箱体落入 CDP 抖动区→间歇假红）；`page_presentation_runtime` 就绪判定
+  改 visible-ready 诊断（页码按宪法同步更新，判定与渲染竞争）+ 诊断
+  捕获弃 console patch（被应用 sink 重绑定冲掉）改切片
+  `__PDF_DIAGNOSTICS_HISTORY` 权威源。基线二分证明二者皆非本日修复引入。
+- **门禁**：core 279/279、clippy 双目标 0、wasm-pack 25/25、tsc 0、
+  vitest 29 文件、**全量 E2E 31/31**。commits：8fa82ba / f045700 /
+  1c302f6 / bb51315。
+- **下一循环候选**：① 用户手感复验（新构建缩放定格 ~0.44–0.56s，不满意
+  则缓动曲线 UX 调参）；② pre-warm settle render（最后一 wheel 落地即
+  以 target zoom 起渲，present 交给统一公式——可再砍 ~250ms 尾段，
+  触及渲染调度核心，需独立立项 + 红灯契约）；③ verbose ON 列车残段
+  （维持"工效不重要不追"）。
+
 ## 会话 2026-10-06（第三批）— RENDER_STATE 类型化：消灭热路径 JSON 中转
 
 - **动机**：立项报告§二——`HostRenderState<serde_json::Value>` 强迫帧计划在
