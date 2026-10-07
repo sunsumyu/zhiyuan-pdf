@@ -4,6 +4,27 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-07（第二批）— pre-warm settle render 立项（ADR-0027）
+
+- 候选 ② 立项落地：`docs/adr/0027-prewarm-settle-render.md`（Status:
+  Proposed——机制、红线落点逐条、回滚 flag、红灯契约定义）。核心 =
+  `on_wheel_event` 更新 target 后即刻 `dispatch_settle_envelope()` 以
+  target_zoom 起渲；**渲染提前、apply 时机不动**（committed 队列
+  latest-wins + in_gesture apply 门现状即可承接），present 交给统一公式。
+  工作量守恒（同一次 settle 渲染提前，非新增渲染），settleLatency 预期
+  442–557 → ~200–320ms。
+- **红灯契约 spec 本会话未落地**：本会话对 E2E harness 文件
+  （`zoom_reknock_cadence.spec.ts` 等）多次读取内容不一致，为免按不可靠
+  快照写契约，spec 留给实现会话先重读钉死再写。断言设计已定稿于
+  ADR-0027 §Tests：次序断言为主（renderZoom≈target 的完成早于 settled，
+  方差免疫）+ settleLatency ≤350ms 辅断言 + `__pdfPrewarmSettleDisabled`
+  flag 变异校验。
+- **下一会话 = 实现循环**：红灯契约（先红）→ 最小实现（on_wheel_event
+  末尾 knock + 回滚 flag）→ 门禁全绿（core 279/clippy 0/wasm 25/
+  vitest 163+/zoom E2E 全套件）→ ADR-0027 转 Accepted。实现期两个前置
+  探针：knock 通道全局名（raf_dispatch.rs 实源）；pre-warm 帧在
+  in_gesture 期间零 ZOOM_STATE 写点（防 reknock blur 门被击穿）。
+
 ## 会话 2026-10-07 — #1 复验关闭 + 收敛尾提速循环 + E2E 基建修复
 
 - **#1（视频手势中双影/灰带）关闭**：用户录屏 30fps 逐帧鉴别（构建链
