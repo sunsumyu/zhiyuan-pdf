@@ -1,10 +1,67 @@
-# ADR-0027: pre-warm settle render——最后一 wheel 落地即以 target zoom 起渲
+# ADR-0027: pre-warm settle render——最后一 wheel 落地即以 target zoom 起渲（已否决回滚）
 
 ## Status
 
-Proposed（2026-10-07 立项；红灯契约与实现另起会话——同 ADR-0026 先例，
-本 ADR 只定设计与契约。出处：HANDOFF 2026-10-07「下一循环候选 ②」，
-估算的可砍尾段 ~250ms 即出自该条目）
+**Rejected（2026-10-07 实现后 A/B 否决回滚，同 ADR-0025 先例）**。
+同日完成完整循环：红灯契约（E2E median 455ms > 350 上界，三轮
+529/391/455；vitest 接线契约 3 红先行）→ 最小实现（Rust knock +
+TS targetZoom handler + flag 回滚，clippy 双目标 0 / tsc 0 /
+vitest 176 绿）→ 同构建 flag A/B → **否决**。源码零净变更，本 ADR
+保留设计全文作为未来重试的前置条件记录。
+
+## 修订注记（2026-10-07，实现后否决）
+
+### A/B 证据（同构建 flag 注入，zoom 套件探针口径，16 tick × 120ms × 3 轮）
+
+| 指标 | 红灯（实现前，旧构建） | flag-OFF（prewarm 激活） | flag-ON（禁用，同构建） |
+|---|---|---|---|
+| settleLatency 中位 | 455ms（529/391/455） | **498ms（498/300/530）** | 465ms（465/449/472） |
+| maxStretch | 0.7/30.5/3.5% | **254.7/54.9/21.9%** | 3.5/13.1/3.5% |
+| targetTrack（prewarm 签名） | 0/0/0 | 8/8/6 | 0/0/0 |
+| postSettleRender | +92/+53/+63ms | +82/−104/+88ms | +73/+87/+84ms |
+
+flag-ON ≈ 红灯世界 → 排除重建混淆；恶化确系 prewarm 代码。
+
+### 否决理由（两条独立成立）
+
+1. **手势清晰度灾难**：maxStretch 254.7/54.9/21.9% 对预算 ≤6%
+   （`zoom_gesture_clarity` / cadence 契约口径）。机理：target-zoom
+   渲染请求与 visual-tracking reknock 请求共用同一渲染调度槽
+   （1 in-flight + 1 queued，latest-wins）——prewarm 帧占槽后 reknock
+   流被饿死，lastR 冻结在手势前档位，屏幕内容被拉伸至 3.5×。
+   单车道两主是**结构性冲突**：reknock 槽位是清晰度的存在前提
+   （ADR-0026 成果），prewarm 占槽即破坏它。
+2. **延迟零收益**：median 498 vs 465（禁用）——不改善反劣化。
+   红灯分解证明剩余尾段 = 缓动尾（337–436ms，缓动本体 UX，候选①）
+   + settle 渲染串行段仅 53–92ms（非立项估算的 ~250ms——10-07 raw
+   复用修复后 settle 渲染多为 reuse-skip，串行段已缩水）。prewarm
+   的理论收益上界即这 53–92ms，且实测未兑现（zoom-in 轮 settle
+   渲染照旧执行）。
+
+### 未来重试前置条件（全部满足才可重开）
+
+1. 渲染调度器提供 **prewarm 专属通道**（不占 reknock 的 in-flight/
+   queued 槽）——属渲染调度核心手术，需独立立项 + 红灯契约；
+2. 或证明「手势结束检测」（wheel 静默去抖）能在不重新引入延迟的
+   前提下只在尾段触发——需先探针证伪「慢手势（mouse wheel
+   200–400ms 间隔）逐 tick 洪泛」；
+3. A/B 验收必须**先证 stretch 不劣化**（≤6% 预算）再谈延迟收益；
+4. 收益上界重估：以实测 53–92ms 串行段为顶，缓动尾（候选①）
+   不在 prewarm 射程内。
+
+### 保留的测量口径（供重试用）
+
+红灯分解数据：tail（lastWheel→收敛）436/337/393ms；
+postSettleRender（收敛→最后完成）+92/+53/+63ms；每手势渲染完成
+32/19/21 次。E2E 探针 spec 已随回滚删除（ADR-0025 先例：否决机制
+不留死探针），数据以本节为准。
+
+---
+
+以下为立项时的设计全文（保留供重试参考；其中「工作量守恒」论证
+已被上述实测推翻——每次 wheel 的 prewarm 请求都会占槽，非守恒）。
+
+## 立项设计（2026-10-07，已否决）
 
 ## Context
 

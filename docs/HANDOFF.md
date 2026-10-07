@@ -4,10 +4,61 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-07（第三批）— pre-warm settle render 实现循环 → 同构建 A/B 否决回滚（ADR-0027 Rejected）
+
+- **完整循环当日走完**（立项→红灯→实现→A/B→否决→回滚）：
+  - 红灯先行：vitest 接线契约 3 例（源码文本式，zoom_settle_envelope
+    模式）先红 3/3 → 实现 3/3 绿；E2E 行为契约 `zoom_prewarm_settle`
+    （median-of-3 settleLatency ≤350，口径同 cadence：自实际 lastWheel
+    起算）红灯 median 455ms（529/391/455，与 442–557 吻合）。
+  - **红灯分解推翻立项估算**：lastWheel 后 = 缓动尾 337–436ms +
+    settle 渲染串行段仅 **53–92ms**（非 ~250ms——立项引用的
+    ADR-0026 全页渲对照数据已过时，10-07 raw 复用修复后 settle 渲染
+    多为 reuse-skip）。prewarm 理论收益上界即 53–92ms。
+  - 最小实现（3 文件）：`raf_dispatch.rs` dispatch_prewarm_settle
+    （knock `__pdfPrewarmSettleRender`）+ `raf_loop.rs`
+    on_wheel_event 末尾触发 + `pdf_runtime.ts` handler 以 **targetZoom**
+    走同一 renderCurrentPage 入口（关键取证：drain knock 恒以
+    visualZoom 渲——C1 渲染跟 visual，settle 位图必须显式按 target
+    构造，复用既有 knock 无预热效果）+ `__pdfPrewarmSettleDisabled`
+    flag（TS 侧一行回滚）。
+  - **绿灯轮即灾难**（新构建）：median 498（不降反升）+ **maxStretch
+    254.7/54.9/21.9% 对预算 ≤6%**——target-zoom 请求与 visual-tracking
+    reknock 流共抢渲染调度槽（1 in-flight + 1 queued latest-wins），
+    reknock 饿死 → lastR 冻结在手势前档 → 屏幕内容拉伸至 3.5×。
+    targetTrack 8/8/6（签名在，收益无）。
+  - **同构建 flag A/B 排除重建混淆**：`__pdfPrewarmSettleDisabled=true`
+    注入 → [465,449,472] / stretch 3.5–13.1% / targetTrack 0 ≈ 红灯
+    世界——恶化确系 prewarm 代码而非重建。
+- **否决（ADR-0025 先例）**：单车道两主结构性冲突——reknock 槽位是
+  ADR-0026 清晰度的存在前提，prewarm 占槽即破坏它；延迟零收益。
+  处置：**源码零净变更**（3 文件 checkout + 接线契约/探针 spec 删除）；
+  ADR-0027 转 **Rejected** 并保留设计全文 + A/B 证据表 + 重试前置
+  条件（prewarm 专属调度通道 = 渲染调度核心手术；或先探针证伪
+  慢手势 wheel 静默去抖洪泛；A/B 必须先证 stretch 不劣化再谈延迟）；
+  文件改名 `0027-prewarm-settle-render-rejected.md`（0025 惯例）。
+  二进制实证：重建后 `dispatch_prewarm_settle` 符号 0 命中。
+- **门禁（回滚树重建后，全部实测）**：core 279/279、wasm-pack 25/25、
+  vitest 173/173（29 文件，+3 随回滚消失）、tsc 0、fmt 触及文件干净
+  （既有漂移 4 文件未追）、wasm + e2e:build 重建、**全量 E2E 31/31
+  （6m44s）**。
+- **下一循环候选更新**：② **关闭**（否决；重试前置条件见 ADR-0027
+  修订注记）；① 用户手感复验——缓动尾 337–436ms 是定格延迟大头，
+  若仍觉慢，调参对象 = 缓动曲线档位本身（UX 决策非缺陷）；
+  ③ 维持不追。
+- **运维新坑（本循环踩两次）**：(a) 诊断历史时间戳是
+  "HH:MM:SS.mmm" 本地墙钟字符串（`diagnostics.nowStamp`），桥到
+  performance.now() 必须经「轮起点自午夜偏移」（`Date.now() −
+  new Date().setHours(0,0,0,0)`）；直接拿 Date.now() 当基线会差出
+  天量偏移把事件全量滤空。(b) wheel 间隔在同步布局开销下实测拉长
+  ~2.5–3.6×（120ms 配置 → 300–430ms 实际），观察窗须按 ≥3× 冗余
+  给足，否则 settle 完成事件被截断误判。
+
 ## 会话 2026-10-07（第二批）— pre-warm settle render 立项（ADR-0027）
 
-- 候选 ② 立项落地：`docs/adr/0027-prewarm-settle-render.md`（Status:
-  Proposed——机制、红线落点逐条、回滚 flag、红灯契约定义）。核心 =
+- 候选 ② 立项落地：`docs/adr/0027-prewarm-settle-render-rejected.md`
+  （立项时 Status: Proposed——机制、红线落点逐条、回滚 flag、红灯
+  契约定义；**第三批实现循环后转 Rejected，见上**）。核心 =
   `on_wheel_event` 更新 target 后即刻 `dispatch_settle_envelope()` 以
   target_zoom 起渲；**渲染提前、apply 时机不动**（committed 队列
   latest-wins + in_gesture apply 门现状即可承接），present 交给统一公式。
