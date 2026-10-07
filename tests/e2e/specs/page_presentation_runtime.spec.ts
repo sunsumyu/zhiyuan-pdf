@@ -19,8 +19,8 @@ const pagePresentationFixturePath = pagePresentationPath.join(
 );
 
 type DiagnosticWindow = Window & {
-    __pagePresentationDiagnostics?: string[];
-    __pagePresentationConsolePatched?: boolean;
+    __pagePresentationDiagBaseline?: number;
+    __PDF_DIAGNOSTICS_HISTORY?: Array<{ message: string }>;
     targetInvokeV3?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
     __targetInvokeV3?: (command: string, args?: Record<string, unknown>) => Promise<unknown>;
     pdfNextPage?: () => Promise<void> | void;
@@ -79,47 +79,42 @@ async function invokeTauriCommand<T>(
     return result.value as T;
 }
 
+/**
+ * Wait until the backend event log stops growing: the initial page render
+ * triggered by loadFixturePdf runs asynchronously, and a rapid-turn sequence
+ * fired while it is still in flight gets its first turn QUEUED then silently
+ * replaced by the scheduler (navigation-replaced drops carry no page-turn
+ * diagnostic — stale-render-skipped only reports renders that actually ran).
+ * Draining first makes the "running turn gets superseded" scenario
+ * deterministic instead of a load race.
+ */
+async function waitForBackendQuiescence(): Promise<void> {
+    await browser.waitUntil(
+        async () => {
+            const before = (await invokeTauriCommand<string[]>('read_pdf_event_log')).length;
+            await browser.pause(200);
+            const after = (await invokeTauriCommand<string[]>('read_pdf_event_log')).length;
+            return before === after && before > 0;
+        },
+        {
+            timeout: 8000,
+            interval: 200,
+            timeoutMsg: 'render pipeline did not drain after fixture load',
+        },
+    );
+}
+
+/**
+ * Mark the in-page diagnostics-history baseline for THIS test. The history
+ * (`__PDF_DIAGNOSTICS_HISTORY`, maintained by the app's emitPdfDiagnostic) is
+ * the authoritative probe source — patching console.log loses the race
+ * against the app's own sink re-binds (openPdfFile / the ADR-0015 rate-limit
+ * sink), which silently emptied the old capture array mid-test.
+ */
 async function installDiagnosticCapture(): Promise<void> {
     await browser.execute(() => {
         const w = window as DiagnosticWindow;
-        w.__pagePresentationDiagnostics = [];
-        if (w.__pagePresentationConsolePatched) return;
-        w.__pagePresentationConsolePatched = true;
-
-        const originalLog = console.log.bind(console);
-        const originalWarn = console.warn.bind(console);
-        const originalError = console.error.bind(console);
-        const capture = (level: string, args: unknown[]) => {
-            const line = `[${level}] ${args.map((value) => {
-                if (typeof value === 'string') return value;
-                try {
-                    return JSON.stringify(value);
-                } catch {
-                    return String(value);
-                }
-            }).join(' ')}`;
-            if (
-                line.includes('page-turn') ||
-                line.includes('pageAsset') ||
-                line.includes('render-scheduler') ||
-                line.includes('stale')
-            ) {
-                w.__pagePresentationDiagnostics?.push(line);
-            }
-        };
-
-        console.log = (...args: unknown[]) => {
-            capture('log', args);
-            originalLog(...args);
-        };
-        console.warn = (...args: unknown[]) => {
-            capture('warn', args);
-            originalWarn(...args);
-        };
-        console.error = (...args: unknown[]) => {
-            capture('error', args);
-            originalError(...args);
-        };
+        w.__pagePresentationDiagBaseline = (w.__PDF_DIAGNOSTICS_HISTORY ?? []).length;
     });
 }
 
@@ -138,7 +133,9 @@ async function readViewerState(): Promise<{
             currentPage: Math.max(0, Number(pageText) - 1),
             totalPages: Number(totalText),
             visiblePageText: pageText,
-            diagnostics: w.__pagePresentationDiagnostics ?? [],
+            diagnostics: (w.__PDF_DIAGNOSTICS_HISTORY ?? [])
+                .slice(w.__pagePresentationDiagBaseline ?? 0)
+                .map((entry) => entry.message),
         };
     }) as Promise<{
         currentPage: number;
@@ -154,7 +151,6 @@ describe('Page presentation runtime', () => {
     });
 
     it('keeps only the latest rapid navigation intent visible', async function () {
-        await installDiagnosticCapture();
         await invokeTauriCommand<void>('clear_pdf_event_log');
         await invokeTauriCommand<void>('set_page_asset_test_delay_ms', { delayMs: 0 });
         await pagePresentationHelpers.loadFixturePdf(pagePresentationFixturePath);
@@ -164,6 +160,12 @@ describe('Page presentation runtime', () => {
             this.skip();
             return;
         }
+        await waitForBackendQuiescence();
+        // Capture MUST be installed AFTER loadFixturePdf: openPdfFile
+        // re-binds the app's diagnostic console sink, which would clobber an
+        // earlier console patch and leave the capture array empty for the
+        // whole turn sequence (2026-10-07: test 1 failed exactly this way).
+        await installDiagnosticCapture();
 
         await browser.executeAsync((done) => {
             const w = window as DiagnosticWindow;
@@ -182,17 +184,37 @@ describe('Page presentation runtime', () => {
                 );
         });
 
-        await browser.waitUntil(
-            async () => {
-                const state = await readViewerState();
-                return state.currentPage === 2 && state.totalPages === 4;
-            },
-            {
-                timeout: 10_000,
-                interval: 250,
-                timeoutMsg: 'rapid navigation did not settle on the latest expected page',
-            },
-        );
+        // Readiness = the LATEST turn's visible-ready diagnostic, NOT the page
+        // number: page turns update the page-number DOM synchronously before
+        // the heavy render (AGENTS 交互即时性), so currentPage===2 is true the
+        // instant the turn DISPATCHES — asserting on it races the renders,
+        // which finish 80-320ms later (stale-report diagnostics included).
+        try {
+            await browser.waitUntil(
+                async () => {
+                    const state = await readViewerState();
+                    return (
+                        state.currentPage === 2 &&
+                        state.diagnostics.some((line) =>
+                            line.includes('page-turn.visible-ready') &&
+                            line.includes('pageTurnId=4') &&
+                            line.includes('visiblePage=2'),
+                        )
+                    );
+                },
+                {
+                    timeout: 10_000,
+                    interval: 250,
+                    timeoutMsg: 'rapid navigation did not settle on the latest expected page',
+                },
+            );
+        } catch (error) {
+            const state = await readViewerState();
+            throw new Error(
+                `rapid navigation wait failed: ${error instanceof Error ? error.message : String(error)}\n` +
+                `currentPage=${state.currentPage}\n${state.diagnostics.join('\n')}`,
+            );
+        }
 
         const settled = await readViewerState();
         const errorDiagnostics = settled.diagnostics.filter((line) => line.startsWith('[error]'));
@@ -233,7 +255,6 @@ describe('Page presentation runtime', () => {
     });
 
     it('skips stale delayed vector results during rapid navigation', async function () {
-        await installDiagnosticCapture();
         await invokeTauriCommand<void>('clear_pdf_event_log');
         await invokeTauriCommand<void>('set_page_asset_test_delay_ms', { delayMs: 0 });
         await pagePresentationHelpers.loadFixturePdf(pagePresentationFixturePath);
@@ -245,6 +266,10 @@ describe('Page presentation runtime', () => {
         }
 
         try {
+            await waitForBackendQuiescence();
+            // Same ordering rule as the rapid-navigation test above: capture
+            // after loadFixturePdf, or openPdfFile's sink re-bind clobbers it.
+            await installDiagnosticCapture();
             await invokeTauriCommand<void>('set_page_asset_test_delay_ms', { delayMs: 250 });
             await browser.executeAsync((done) => {
                 const w = window as DiagnosticWindow;
@@ -261,10 +286,19 @@ describe('Page presentation runtime', () => {
                     );
             });
 
+            // Readiness = the latest turn's visible-ready diagnostic (see the
+            // rapid-navigation test above: the page number is preview-synced).
             await browser.waitUntil(
                 async () => {
                     const state = await readViewerState();
-                    return state.currentPage === 2 && state.totalPages === 4;
+                    return (
+                        state.currentPage === 2 &&
+                        state.diagnostics.some((line) =>
+                            line.includes('page-turn.visible-ready') &&
+                            line.includes('targetPage=2') &&
+                            line.includes('visiblePage=2'),
+                        )
+                    );
                 },
                 {
                     timeout: 10_000,
