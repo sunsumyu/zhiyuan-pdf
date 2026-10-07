@@ -99,7 +99,7 @@ HANDOFF 未决 #3 记「瓦片并行渲染 — `pumpRequest` 单飞行，一屏�
    `queue_size` 因含陈旧/重复项亦非待办数。后续探针须用去重有效数。
 4. 无源码净变更（实现已回滚）；仅本 ADR 与 HANDOFF 入库。
 5. **P2 取证更正（2026-10-04）**：为量化 P2 写了只读探针
-   `tests/e2e/specs/zoom_gesture_tilegrid_probe.spec.ts`，得到决定性事实：
+   `tests/e2e/probes/zoom_gesture_tilegrid_probe.spec.ts`，得到决定性事实：
    - 手势全程 `pdf-tile-layer` 只有 **4 张瓦片且 `renderZoom==1`**（开页
      settle 瓦片，`scale(visual/1)` 拉伸到 ~5×）；新档位瓦片 **settle 后**
      才出现（n: 4→5→9→12，档位跳到目标 zoom）。即**瓦片网格手势中冻结**。

@@ -105,6 +105,18 @@ Reference + thread_local 归位）。**
 3. **stepProgressiveRenderOffscreen 在 vector_worker.ts:111 在用**：只能删
    onscreen 版。
 
+4. **msedgedriver 非零引用（2026-10-07 治理项更正）**：初判
+   「tools/msedgedriver/ 零引用」——实际 `wdio.conf.ts` 硬依赖它
+   （链路 wdio → tauri-driver → msedgedriver → WebView2，缺失即
+   throw）。「出库」落地为 git untrack + .gitignore + `.bak147` 删除
+   + 报错信息带恢复指引；exe 本体留盘，本地 E2E 不受影响。
+5. **探针名单口径（2026-10-07 治理项更正）**：§三.1 的「14 个零断言
+   探针」按仓库命名惯例（`*_probe.spec.ts`）实证为 **12 个**（10 个
+   完全零断言 + 2 个仅采样 sanity 守卫 throw、无验收牙），已搬
+   `tests/e2e/probes/`；另 `expect(` 计数不可作探针判据——契约
+   （`zoom_wheel_raf_behavior` 等）同样零 `expect`、以 throw 断言。
+   「14」应为 2026-10-06 时点含已更名/删除文件的口径。
+
 ## 六、批次规划
 
 - **第一批（本分支已落地）**：热路径违例清除 + 契约补盲 + 死代码清退 + 根

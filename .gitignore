@@ -53,3 +53,6 @@ src/prof/
 src-tauri/tauri.port-override.json
 
 tmp_repro_*.png
+
+# WebDriver runtime binaries — fetched per machine, not in git (2026-10-07 治理项)
+tools/msedgedriver/

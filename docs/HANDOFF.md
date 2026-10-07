@@ -4,6 +4,48 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-07（治理项批次）— 探针退出门禁 + CI 补 wasm 契约 + msedgedriver 出库
+
+- **立项来源**：`docs/refactoring-review-2026-10-06.md` §六 第三批「治理项」。
+  三条独立、零行为风险的工程债，一并落地。
+- **① 零断言探针退出门禁 glob**：12 个 `*_probe.spec.ts` 从
+  `tests/e2e/specs/` 移入 `tests/e2e/probes/`（`git mv`，历史保留）。
+  动机：探针无验收牙却占 `specs/*.spec.ts` 契约 glob，全量套件被它们
+  拖长且污染「31 spec」计数语义。**移动即踩坑**：`probes/` 与 `specs/`
+  同深度，原 `require('../helpers/app')` 与 `resolve(__dirname,'..','..','..')`
+  本已正确——误按「深一层」改深导致 12/12 报
+  `Cannot find module '../../helpers/app'`（探针单跑门禁首轮红）。
+  回退 12/12 的 require + `typeof import()` 类型注解两处深度即恢复。
+  docs 4 处路径同步（adr/0025、adr/0026 ×2、postmortem ×2、
+  `diagnostics_console_rate_limit.test.ts` 注释）。
+- **② CI 补 wasm 契约 job**：`.github/workflows/ci.yml` 新增
+  `test-wasm`（dtolnay 1.97.1 + wasm32 target + `jetli/wasm-pack-action`
+  + `npx wasm-pack test --node crates/pdf-viewer-ui`）。此前 wasm 契约
+  （25 例）**只在本地跑，CI 完全没覆盖**——改 Rust 若破坏 wasm 边界，
+  CI 仍绿。job 与既有 clippy/test/typecheck 同构（同 toolchain 钉版）。
+- **③ msedgedriver 出库**：`tools/msedgedriver/`（62MB exe + Driver_Notes）
+  `git rm -r --cached` + `.gitignore`；`.bak147` 删除；exe 本体留盘
+  （本地 E2E 不受影响）。`wdio.conf.ts` 缺失报错改为带恢复指引
+  （按 WebView2 版本从 msedgedriver.azureedge.net 取对应 edgedriver）。
+  **报告更正**：§五.3 初判「零引用」有误——`wdio.conf.ts:29` 硬依赖它
+  （wdio→tauri-driver→msedgedriver→WebView2 链路），故「出库」只能是
+  untrack 而非删除。
+- **报告第二处更正**：§三.1「14 个零断言探针」按仓库命名惯例
+  （`*_probe.spec.ts`）实证为 **12 个**（10 完全零断言 + 2 仅采样
+  sanity 守卫 throw）；且 `expect(` 计数不可作探针判据——契约
+  （`zoom_wheel_raf_behavior` 等）同样零 `expect`、以 throw 断言。
+  「14」应为 2026-10-06 时点含已更名/删除文件的口径。
+- **门禁（实测）**：探针新位置单跑 glob **12/12**（3m32s）、zoom 契约
+  glob **12/12**（2m25s）、全量套件 **19/19**（3m07s，= 31 − 12 移出
+  探针，计数语义自洽）。本批零源码行为变更，core/clippy/wasm-pack/
+  vitest/tsc 沿用第三批回滚树绿基线，未重跑。
+- **下一循环候选（继承第三批）**：① 用户手感复验（定格 ~0.44–0.56s，
+  不满意则缓动曲线 UX 调参——需用户）；② pre-warm 已否决（ADR-0027，
+  重试前置条件见其修订注记）；③ verbose ON 列车残段不追。
+  §六 剩余抽象项（ViewportGeometry 读口、ZOOM_STATE pub(crate)、
+  shim/alias/deprecated 清理、window 全局收敛、tile_v2/legacy 改名）
+  仍待排期。
+
 ## 会话 2026-10-07（第三批）— pre-warm settle render 实现循环 → 同构建 A/B 否决回滚（ADR-0027 Rejected）
 
 - **完整循环当日走完**（立项→红灯→实现→A/B→否决→回滚）：

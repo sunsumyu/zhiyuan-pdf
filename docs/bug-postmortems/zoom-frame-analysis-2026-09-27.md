@@ -6,7 +6,7 @@
 
 - 录屏帧：`/c/temp/zoom_frames/f_001..025.jpg`（4fps，25 帧）。动作：ctrl+滚轮
   100%→26%（约 1.5s）→ 停顿 → 放大回 105%。光标约 (1163, 497)。
-- 运行时探针：`tests/e2e/specs/zoom_frame_probe.spec.ts`（WebdriverIO + tauri-driver
+- 运行时探针：`tests/e2e/probes/zoom_frame_probe.spec.ts`（WebdriverIO + tauri-driver
   驱动真实应用），页面内 rAF 采样器逐帧 dump ZOOM_STATE + 各表面几何/可见性，
   另有三张手势中期截屏。fixture：`tests/e2e/fixtures/multipage.pdf`。
 
@@ -103,7 +103,7 @@ visual/lastRendered 仍不等于 target，锚点仍有残差；可让 `on_wheel_
   而非"没重建"。
 - WebView2 配置目录 `%LOCALAPPDATA%/com.zhiyuan.app/EBWebView` 曾改名备份为
   `EBWebView.bak-0927`（排查中间步骤，非最终根因；确认无碍后可删）。
-- 新增 `tests/e2e/specs/zoom_frame_probe.spec.ts`（手势逐帧探针，无断言）与
+- 新增 `tests/e2e/probes/zoom_frame_probe.spec.ts`（手势逐帧探针，无断言）与
   `tests/e2e/specs/harness_diag.spec.ts`（harness 诊断，dump 窗口句柄页面态）。
   探针输出 `e2e_probe.log`（已删）。
 

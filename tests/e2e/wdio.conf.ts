@@ -37,7 +37,7 @@ if (!existsSync(appBinary)) {
     );
 }
 if (!existsSync(msedgedriverPath)) {
-    throw new Error(`msedgedriver not found at ${msedgedriverPath}`);
+    throw new Error(`msedgedriver missing at ${msedgedriverPath} — runtime binary, untracked from git (62MB). Fetch the Edge WebDriver matching your WebView2 version (see any E2E log header, e.g. 151.0.4129.101) from https://msedgedriver.azureedge.net/<version>/edgedriver_win64.zip and place msedgedriver.exe at that path.`);
 }
 
 // 让 wdio 接受 tauri-driver 期待的非标准 capability shape。

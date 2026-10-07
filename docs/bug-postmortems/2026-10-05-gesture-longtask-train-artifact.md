@@ -21,7 +21,7 @@ p50 契约。
 
 ## 取证方法
 
-`tests/e2e/specs/zoom_longtask_attribution_probe.spec.ts`（measurement-only，
+`tests/e2e/probes/zoom_longtask_attribution_probe.spec.ts`（measurement-only，
 已入库）。三个**隔离相位**——每相位 `reloadSession()` + 重新装 fixture，
 起点完全相同，唯一变量是诊断配置：
 

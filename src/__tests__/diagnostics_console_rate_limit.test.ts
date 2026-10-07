@@ -1,7 +1,7 @@
 /**
  * Console-sink rate-limit contract (postmortem 2026-10-05, ADR-0015 前置条件).
  *
- * Forensics (tests/e2e/specs/zoom_longtask_attribution_probe.spec.ts, 2026-10-05):
+ * Forensics (tests/e2e/probes/zoom_longtask_attribution_probe.spec.ts, 2026-10-05):
  * a 16-step ctrl-wheel gesture under verbose tracing emitted ~2900 diagnostics;
  * the CONSOLE SINK alone (plus per-event formatting) blocked the main thread in
  * 9 long tasks / ~1.0s (max 132ms) — the "pipeline longtask train" ADR-0026

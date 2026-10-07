@@ -248,10 +248,10 @@ max 0.111–0.131 vs worker+16ms 0.057–0.117 / 0.118–0.176——16ms reknock
 
 ## References
 
-- 探针：`tests/e2e/specs/zoom_reknock_cost_probe.spec.ts`（A′ 成本裁决）
+- 探针：`tests/e2e/probes/zoom_reknock_cost_probe.spec.ts`（A′ 成本裁决）
 - postmortem 2026-10-05（longtask 列车证伪 + p50 重钉 + console 限流）：
   `docs/bug-postmortems/2026-10-05-gesture-longtask-train-artifact.md`；
-  归因探针 `tests/e2e/specs/zoom_longtask_attribution_probe.spec.ts`
+  归因探针 `tests/e2e/probes/zoom_longtask_attribution_probe.spec.ts`
 - ADR-0009（被修订的权衡与统一公式）、0013（热路径）、0015（终端 sink
   合批否决——本 ADR 落地其「生产者侧限流」前置条件于 console sink）、
   0016（预算/回滚开关先例）、0018（同帧原子）、0019（zoom 权威只读）、
