@@ -50,33 +50,73 @@ describe('Zoom wheel RAF behavior', () => {
                 clientY: r.top + r.height / 2,
             }));
         });
-        const immediate = await readState();
-        // Sample during the RAF animation window. A single wheel tick's zoom
-        // animation converges in ~60ms, and SETTLE_DRAWING_DELAY_MS=30ms after
-        // that the settle render fires and updates geometry to the final zoom.
-        // Sampling at 80ms lands on that settle boundary and flakes; 20ms is
-        // unambiguously inside the active gesture, where geometry must stay
-        // the wheel-owned value.
-        await browser.pause(20);
-        const during = await readState();
+        // Order-based invariant sampling (the old fixed +20ms pause was a
+        // timing bet: CDP round trips jitter ±300ms and the settle pipeline's
+        // re-box lands wherever the ease delivers it). Poll from dispatch to
+        // settle and assert the SEQUENCE: while the zoom state still reports
+        // an active gesture, the container box must stay the wheel-owned
+        // value; the settle re-box may only land after the state reports
+        // settled. This holds at any pipeline speed.
+        const timeline: Array<{
+            t: number;
+            settled: boolean;
+            box: { w: number; h: number; l: number; t: number };
+        }> = await browser.executeAsync((done) => {
+            const samples: Array<{
+                t: number;
+                settled: boolean;
+                box: { w: number; h: number; l: number; t: number };
+            }> = [];
+            const started = performance.now();
+            const read = () => {
+                const c = document.getElementById('pdf-page-container');
+                const z = (window as any).wasmv3?.getZoomState?.();
+                if (c && z) {
+                    const r = c.getBoundingClientRect();
+                    samples.push({
+                        t: Math.round(performance.now() - started),
+                        settled:
+                            Math.abs(z.targetZoom - z.visualZoom) < 0.001 &&
+                            z.previewHost?.previewActive === false,
+                        box: { w: r.width, h: r.height, l: r.left, t: r.top },
+                    });
+                }
+                if (performance.now() - started < 600) {
+                    requestAnimationFrame(read);
+                } else {
+                    done(samples);
+                }
+            };
+            requestAnimationFrame(read);
+        });
+
+        const wheelBox = timeline[0]?.box;
+        let geometryViolation: string | null = null;
+        for (const sample of timeline) {
+            const settledBox =
+                Math.abs(sample.box.w - wheelBox.w) >= 0.5 ||
+                Math.abs(sample.box.h - wheelBox.h) >= 0.5 ||
+                Math.abs(sample.box.l - wheelBox.l) >= 0.5 ||
+                Math.abs(sample.box.t - wheelBox.t) >= 0.5;
+            if (!sample.settled && settledBox) {
+                geometryViolation = `box changed at t=${sample.t}ms while the gesture was still active`;
+                break;
+            }
+        }
         await browser.pause(2200);
         const after = await readState();
 
+        const lastSample = timeline[timeline.length - 1];
         const result = {
             before,
-            immediate,
-            during,
+            wheelBox,
+            timelineSamples: timeline.length,
             after,
             assertions: {
-                targetChanged: Math.abs((during.zoom?.targetZoom ?? 1) - (before.zoom?.targetZoom ?? 1)) > 0.0001,
-                duringFinite: Number.isFinite(during.zoom?.targetZoom) && Number.isFinite(during.zoom?.visualZoom),
-                immediateGeometryFinite: !!immediate.container &&
-                    [immediate.container.width, immediate.container.height, immediate.container.left, immediate.container.top].every(Number.isFinite),
-                rafPreservedWheelGeometry: !!immediate.container && !!during.container &&
-                    Math.abs(immediate.container.width - during.container.width) < 0.5 &&
-                    Math.abs(immediate.container.height - during.container.height) < 0.5 &&
-                    Math.abs(immediate.container.left - during.container.left) < 0.5 &&
-                    Math.abs(immediate.container.top - during.container.top) < 0.5,
+                targetChanged: Math.abs((lastSample ? after.zoom?.targetZoom ?? 1 : 1) - (before.zoom?.targetZoom ?? 1)) > 0.0001,
+                wheelBoxFinite: !!wheelBox &&
+                    [wheelBox.w, wheelBox.h, wheelBox.l, wheelBox.t].every(Number.isFinite),
+                rafPreservedWheelGeometry: geometryViolation === null,
                 afterConverged: Number.isFinite(after.zoom?.targetZoom) &&
                     Math.abs(after.zoom.targetZoom - after.zoom.visualZoom) < 0.001 &&
                     Math.abs(after.zoom.targetZoom - after.zoom.lastRenderedZoom) < 0.001,
@@ -87,12 +127,15 @@ describe('Zoom wheel RAF behavior', () => {
                 settled: after.zoom?.previewHost?.previewActive === false && after.zoom?.drawingDelay?.active === false,
             },
         };
-        console.log('[zoom-wheel] snapshot:', JSON.stringify(result, null, 2));
+        console.log('[zoom-wheel] snapshot:', JSON.stringify({
+            ...result,
+            timeline,
+        }, null, 2));
 
+        if (!result.assertions.wheelBoxFinite) throw new Error('wheel-owned container geometry missing');
         if (!result.assertions.targetChanged) throw new Error('ctrl-wheel did not change target zoom');
-        if (!result.assertions.duringFinite) throw new Error('wheel RAF state became non-finite');
-        if (!result.assertions.immediateGeometryFinite || !result.assertions.rafPreservedWheelGeometry) {
-            throw new Error('RAF changed wheel-owned geometry during the active gesture');
+        if (!result.assertions.rafPreservedWheelGeometry) {
+            throw new Error(`RAF changed wheel-owned geometry during the active gesture: ${geometryViolation ?? 'unknown'}`);
         }
         if (!result.assertions.afterConverged) throw new Error('wheel zoom did not converge after settle');
         if (!result.assertions.afterGeometryFinite || !result.assertions.afterScrollFinite) {

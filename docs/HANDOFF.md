@@ -301,6 +301,14 @@ cache 真实存在（自愈）。详见 ADR-0023。验证：3 契约红→绿（
    只清 DOM 会撞 Rust ready 死锁——契约 populated 守卫抓住）。契约
    `zoom_tile_band_uniformity`：红（worstDev 0.68，含 1.0 档页开瓦片）→
    绿（0.0000 单一档位，3 轮稳定）；zoom 全套件 23/23。
+   **已知账外问题（2026-10-07 基线二分定责）**：全量 E2E 中
+   `page_presentation_runtime.spec.ts` 4 测试中 2 个在本机确定性失败
+   （"keeps only the latest rapid navigation intent visible" /
+   "skips stale delayed vector results"——stale-render-skipped 断言）。
+   **基线 18bf147 同样失败，非 2026-10-07 缩放修复引入**；该 spec 自
+   2026-06-07 未更新、不在常规门禁记录内。嫌疑 = 诊断捕获跨测试污染
+   （dump 里 pageTurnId=1 的 stale-skip 存在但断言仍报 not reported）。
+   待单独立项排查。
    **#3 关闭；#1 关闭（2026-10-07 复验）**：新构建录屏逐帧鉴别（mtime
    实证链：HEAD 15:38 < 构建 21:27 < 录屏 23:17）——持久型双影/灰带
    **未复现**，三段静止窗全净（settle 契约绿），运动帧伪影全瞬态（模糊
