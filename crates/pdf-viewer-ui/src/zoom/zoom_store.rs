@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
 // Re-export pure data structures from core.
-pub(crate) use pdf_viewer_core::render::zoom_state::*;
+pub(crate) use pdf_viewer_core::render::zoom::state::*;
 
 // ─── ZoomSessionState (Batch 2 sec 4) ───────────────────────────
 //

@@ -17,7 +17,7 @@ use crate::viewer::viewer_controller::set_zoom;
 use pdf_viewer_core::render::zoom::animation::{WheelZoomRequest, WheelZoomResult};
 
 use crate::present::present_store::build_frame_plan_result as present_build_frame_plan_result;
-use pdf_viewer_core::render::zoom_host::{
+use pdf_viewer_core::render::zoom::{
     resolve_preview_tick_decision, resolve_wheel_render_decision, PreviewTickDecision,
     PreviewTickDecisionRequest, WheelRenderDecision, WheelRenderDecisionRequest,
 };
@@ -93,7 +93,7 @@ pub fn step_preview_host(request: PreviewHostStepRequest) -> PreviewHostStepResu
 pub fn resolve_wheel_zoom(request: &WheelZoomRequest) -> WheelZoomResult {
     let result = crate::zoom::zoom_store::ZOOM_STATE.with(|state| {
         let s = state.borrow();
-        pdf_viewer_core::render::zoom_interaction::resolve_wheel_zoom_request(
+        pdf_viewer_core::render::zoom::animation::resolve_wheel_zoom_request(
             request,
             s.visual_layout.as_ref(),
         )
@@ -111,11 +111,11 @@ pub fn resolve_wheel_zoom(request: &WheelZoomRequest) -> WheelZoomResult {
 }
 
 pub fn tick_zoom_state(
-    input: pdf_viewer_core::render::zoom_host::ZoomTickInput,
-) -> pdf_viewer_core::render::zoom_host::ZoomTickOutput {
+    input: pdf_viewer_core::render::zoom::ZoomTickInput,
+) -> pdf_viewer_core::render::zoom::ZoomTickOutput {
     crate::zoom::zoom_store::ZOOM_STATE.with(|state| {
         let mut state = state.borrow_mut();
-        pdf_viewer_core::render::zoom_host::tick_zoom_state_core(&mut state, &input)
+        pdf_viewer_core::render::zoom::tick_zoom_state_core(&mut state, &input)
     })
 }
 

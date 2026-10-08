@@ -100,7 +100,7 @@ pub fn read_zoom_snapshot() -> JsValue {
 /// TS passes DOM reads, receives DomOps + AsyncOps to execute.
 #[wasm_bindgen(js_name = "tickZoomState")]
 pub fn tick_zoom_state(input_js: JsValue) -> JsValue {
-    let input: pdf_viewer_core::render::zoom_host::ZoomTickInput =
+    let input: pdf_viewer_core::render::zoom::ZoomTickInput =
         from_value(input_js).unwrap_or_default();
     let output = zoom_controller::tick_zoom_state(input);
     to_value(&output).unwrap_or(JsValue::NULL)

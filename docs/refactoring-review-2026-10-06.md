@@ -60,11 +60,16 @@ canvas/renderer.rs 的孤儿 trait impl 与 3 个私有 helper、TS 的
 renderVectorPage / resetMainCanvasTransformOwner / hasVectorPageBundle /
 isPageBundleCached / tileFacade.isReady / renderApi.renderPage /
 stepProgressiveRender（onscreen）、verify_editor_bugs 生产导入。
-**仍存活**：约 12 个纯 re-export shim、zoom 三别名、decision.rs hub——清退前
-需先补「旧路径无调用方」哨兵。**已清退**（2026-10-08，ADR-0028）：9 处
+**仍存活**：约 17 个纯 re-export shim（`dom_projection`/`style_mapper`/
+`render::tile_cache` 等，约 60 调用点）——清退前需先补「旧路径无调用方」哨兵。
+**已清退**（2026-10-08，ADR-0028）：9 处
 `#[allow(deprecated)]`（双 API 面症状）连同 9 个旧 `get*` 导出一并删除，
 4 处真实调用迁移到 `read*`，哨兵
 `src/__tests__/wasm_deprecated_surface.test.ts` 固化「旧路径无调用方」。
+**已清退**（2026-10-08，ADR-0031）：zoom 三别名（`zoom_host`/
+`zoom_interaction`/`zoom_state`）+ `decision.rs` 再导出 hub——11 处调用迁移
+canonical `render::zoom::` facade，`decision.rs` 物理删除，哨兵
+`src/__tests__/zoom_alias_retirement.test.ts` 固化。
 
 ### 隐藏耦合
 window 全局 30+ 个、三套命名并存（__pdf* / __PDF_* / 无前缀）；vector_host
@@ -141,5 +146,8 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   改走注入面（vector_page_bundle 走 viewerSession、vector_host 新增
   configureVectorHostRuntime、runPageTurnBench 走 deps.readCurrentPage），
   哨兵固化（2026-10-08，ADR-0030；注：window 上其余 pdf* 兼容绑定属对外
-  兼容面，不在本轮范围）；⏳ 其余 shim/别名清退（先补哨兵）；⏳ tile_v2/legacy
-  改名。
+  兼容面，不在本轮范围）；✅ zoom 三别名（zoom_host/zoom_interaction/
+  zoom_state）+ decision.rs 再导出 hub 清退——11 处调用迁移 canonical
+  `render::zoom::` facade，文件物理删除，哨兵固化（2026-10-08，ADR-0031）；
+  ⏳ 其余 shim/别名清退（约 17 个纯 re-export、约 60 调用点，先补哨兵）；
+  ⏳ tile_v2/legacy 改名。

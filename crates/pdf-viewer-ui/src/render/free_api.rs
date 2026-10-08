@@ -43,8 +43,8 @@ use pdf_viewer_core::render::progressive::resolve_progressive_render_policy_requ
 use pdf_viewer_core::render::zoom::{
     resolve_canvas_css_box as resolve_canvas_css_box_inner, CanvasCssBoxRequest,
 };
-use pdf_viewer_core::render::zoom_host::resolve_render_follow_up_decision;
-use pdf_viewer_core::render::zoom_host::{
+use pdf_viewer_core::render::zoom::resolve_render_follow_up_decision;
+use pdf_viewer_core::render::zoom::{
     is_immediate_mutation_frame as is_immediate_mutation_frame_inner,
     resolve_fit_to_width as resolve_fit_to_width_inner,
     resolve_layout_fallback as resolve_layout_fallback_inner, LayoutFallbackRequest, MAX_ZOOM,

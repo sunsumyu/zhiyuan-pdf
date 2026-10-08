@@ -4,6 +4,33 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-08（第三批抽象项）— zoom 三别名 + decision.rs hub 清退（ADR-0031）
+
+- **立项**：立项报告 §二 死代码 / §六 第三批「其余 shim/别名清退（先补哨兵）」。
+  复核点名「仍存活：zoom 三别名、decision.rs hub——清退前需先补哨兵」。
+- **取证**：`render::zoom` 是唯一权威入口（facade 已 `pub use animation::* /
+  state::* / zoom_decide::* / zoom_layout::* / zoom_render::* / zoom_tick::*`）
+  ——别名与 hub 可达的每个符号 canonical 路径都可达。全仓枚举调用点：`zoom_host`
+  7 处、`zoom_interaction` 2 处、`render::zoom_state` 4 处、`zoom::decision`
+  1 处，共 11 处（core 内部 3 + UI 侧 8）。符号归属全部可解析。
+- **红灯哨兵先行**：`src/__tests__/zoom_alias_retirement.test.ts` 5 例——无别名
+  声明、`decision.rs` 不存在、`zoom.rs` 无 `pub mod decision`、无 Rust 源引用旧
+  路径、facade 仍导出全部子模块。先红 4/5（facade 例本就绿）→ 实现后 5/5 绿。
+- **最小实现**：删 `render/mod.rs` 三别名（`pub use zoom as zoom_host` /
+  `pub use zoom::animation as zoom_interaction` / `pub use zoom::state as
+  zoom_state`）；删 `render/zoom/decision.rs`（纯再导出 hub，物理删除）连同
+  `zoom.rs` 的 `pub mod decision;` 与文档列表条目；11 处调用迁移 canonical
+  `render::zoom::` facade。纯再导出——零运行时代码变更。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **198**
+  （193+5 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。改 Rust → 按宪法 §6
+  先 `npm run wasm:pdf-viewer-ui && npm run e2e:build` 再跑 E2E；vitest 的 wasm
+  mtime 哨兵（`zoom_wasm_binary.test.ts`）重建前必红，属预期。
+- **范围**：本轮只清退复核点名的 zoom 别名 + decision hub；其余纯 re-export
+  shim（`dom_projection`/`style_mapper`/`render::tile_cache` 等约 17 个、约 60
+  调用点）留待后续循环，可复用同一哨兵范式。
+- **下一循环候选**：§六 第三批余项——其余 shim/别名清退（约 17 个）、
+  tile_v2/legacy 改名；② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-08（第三批抽象项）— 收拢 window.__getCurrentPage 隐藏耦合（ADR-0030）
 
 - **立项**：立项报告 §二 隐藏耦合点名具体违例「vector_host 绕过注入 deps 直读

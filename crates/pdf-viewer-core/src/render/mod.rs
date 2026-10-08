@@ -25,10 +25,3 @@ pub mod viewport_culling;
 pub mod viewport_refresh;
 pub mod workflow;
 pub mod zoom;
-
-// Consolidated zoom subsystem — compatibility aliases so consumers (UI crate,
-// zoom/ submodules) can keep addressing symbols through the pre-consolidation
-// module paths.
-pub use zoom as zoom_host;
-pub use zoom::animation as zoom_interaction;
-pub use zoom::state as zoom_state;

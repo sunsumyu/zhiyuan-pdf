@@ -7,10 +7,8 @@
 //! - `zoom_render`: Render timing engine, blur thresholds, reknock gating
 //! - `zoom_tick`: State machine orchestrator (tick_zoom_state_core)
 //! - `animation`: Animation interpolation and wheel zoom resolution
-//! - `decision`: Re-export hub for backward compatibility
 
 pub mod animation;
-pub mod decision;
 pub mod state;
 pub mod zoom_decide;
 pub mod zoom_layout;

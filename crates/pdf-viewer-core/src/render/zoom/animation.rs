@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::render::plan_builder::{FramePlanRequest, FramePlanResult};
 use crate::render::present_plan::preview_is_settled;
 use crate::render::preview::{resolve_preview_present_plan, PreviewPresentPlan};
-use crate::render::zoom_state::{HostZoomState, VisualLayoutState, ZoomAnimationStep};
+use crate::render::zoom::state::{HostZoomState, VisualLayoutState, ZoomAnimationStep};
 
 /// Gap below which |visual_zoom - target_zoom| counts as settled. The UI-side
 /// committed-frame path must use the same value so both sides agree on when

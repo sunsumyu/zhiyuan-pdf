@@ -357,7 +357,7 @@ fn tick(timestamp_ms: f64) {
         let render_in_flight = crate::render::render_store::RENDER_STATE
             .with(|state| state.borrow().in_flight_frame_token != 0);
         let elapsed_ms = LAST_PREVIEW_KNOCK.with(|t| timestamp_ms - *t.borrow());
-        use pdf_viewer_core::render::zoom::decision::{
+        use pdf_viewer_core::render::zoom::{
             should_reknock_preview_render, PreviewReknockRequest,
         };
         if should_reknock_preview_render(PreviewReknockRequest {

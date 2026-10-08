@@ -68,12 +68,12 @@ pub struct ZoomTickOutput {
 /// Pure function: advance zoom animation, decide render timing.
 /// Takes `&mut HostZoomState` directly — no thread_local access.
 pub fn tick_zoom_state_core(
-    state: &mut crate::render::zoom_state::HostZoomState,
+    state: &mut crate::render::zoom::state::HostZoomState,
     input: &ZoomTickInput,
 ) -> ZoomTickOutput {
     use super::zoom_render::should_render;
     use super::zoom_render::ShouldRender;
-    use crate::render::zoom_interaction::advance_zoom_animation_state;
+    use crate::render::zoom::animation::advance_zoom_animation_state;
 
     let dom_ops: Vec<DomOp> = Vec::new();
     let mut async_ops: Vec<AsyncOp> = Vec::new();
@@ -154,7 +154,7 @@ pub fn tick_zoom_state_core(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::zoom_state::HostZoomState;
+    use crate::render::zoom::state::HostZoomState;
 
     fn make_state(target: f32) -> HostZoomState {
         HostZoomState {
