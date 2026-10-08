@@ -10,7 +10,7 @@
 // See docs/adr/0003-tile-based-rendering.md
 // ─────────────────────────────────────────────────────────────────────────────
 
-use super::tile_v2::{TileKey, TILE_SIZE};
+use super::tile::{TileKey, TILE_SIZE};
 use serde::{Deserialize, Serialize};
 
 /// Rendering priority for tiles

@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 use super::tile_scheduler::{TilePriority, TileRenderRequest, TileScheduler};
-use super::tile_v2::{Tile, TileCache, TileKey, TileRect, TileState, TILE_SIZE};
+use super::tile::{Tile, TileCache, TileKey, TileRect, TileState, TILE_SIZE};
 use serde::{Deserialize, Serialize};
 
 /// Tile manager state
@@ -240,7 +240,7 @@ impl TileManager {
 /// Tile manager statistics
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TileManagerStats {
-    pub cache: super::tile_v2::CacheStats,
+    pub cache: super::tile::CacheStats,
     pub queue_size: usize,
     pub current_frame_token: u32,
     pub is_animating: bool,

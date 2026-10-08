@@ -4,6 +4,38 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-08（第三批抽象项）— tile 模块去版本号命名整肃（ADR-0032）
+
+- **立项**：立项报告 §二 神秘命名 / §五.1（误报更正）/ §六 第三批「tile_v2/
+  legacy 改名」。复核点名「tile_v2/tile_cache_legacy 用版本号当语义」。
+- **取证**：`tile_v2.rs`（499 行，瓦片基元 + LRU 缓存）与 `tile_cache_legacy.rs`
+  （579 行，base+detail **层**缓存条目 + frame-key 保留）均**生产活跃**——
+  前者经 `renderFacade*` wasm 导出被 TS `tile_bridge.ts` 消费，后者经
+  `tile_cache.rs` shim 被 core `frame_cache.rs` 与 UI 4 文件 + 2 测试消费。
+  复核 §五.1 已证 `tile_cache_legacy` 非死代码，坏味道是「名字撒谎 + shim」。
+  全仓枚举：core 内部 4 处引用（frame_cache / tile_manager ×2 / tile_scheduler）
+  + UI 7 处（present ×3 / workflow ×2 / wasm_facade ×4）；`pkg/*.d.ts` 0 命中
+  模块名，纯内部改名，无 JS 面暴露。
+- **红灯哨兵先行**：`src/__tests__/tile_module_naming.test.ts` 5 例——版本号
+  模块名不存在 / 诚实名存在 / 无 Rust 源引用 `tile_v2`/`tile_cache_legacy` / 无
+  `::tile_cache` 模块路径（豁免 `facade_clear_tile_cache`/`test_tile_cache_*`
+  裸标识符）/ `render/mod.rs` 声明诚实名。先红 5/5 → 实现后 5/5 绿。
+- **最小实现**：`git mv` core `tile_v2.rs`→`tile.rs`（重写模块头去「system v2」
+  措辞）、`tile_cache_legacy.rs`→`layer_cache.rs`（补缺失模块头）；`git rm`
+  core `tile_cache.rs`（9 行说谎 shim）+ UI `render/tile_cache.rs`（14 行）→
+  后者 `git mv` 为 `render/layer_cache.rs` 并收窄为只桥接层缓存；`render/mod.rs`
+  声明更名；9 处引用迁移 canonical。纯改名 + 删再导出——零运行时代码变更。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **203**
+  （198+5 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**（首轮
+  `zoom_reknock_cadence.spec.ts` 墙钟负载假失败，单跑 settleLatency=556ms ≤650
+  通过，属并发 4-worker 偶发）。改 Rust → 先 `npm run wasm:pdf-viewer-ui &&
+  npm run e2e:build` 再跑 E2E；vitest wasm mtime 哨兵重建前必红，属预期。
+- **范围**：本轮只整肃复核点名的 tile 三模块；其余纯 re-export shim（约 15 个、
+  约 60 调用点）留待后续循环。
+- **下一循环候选**：§六 第三批余项——其余 shim/别名清退（约 15 个纯 re-export，
+  先补「旧路径无调用方」哨兵）；② pre-warm 已否决（ADR-0027）；① 用户手感复验
+  仍需用户。
+
 ## 会话 2026-10-08（第三批抽象项）— zoom 三别名 + decision.rs hub 清退（ADR-0031）
 
 - **立项**：立项报告 §二 死代码 / §六 第三批「其余 shim/别名清退（先补哨兵）」。

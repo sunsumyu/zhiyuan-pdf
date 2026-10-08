@@ -2,7 +2,7 @@
 pub use pdf_viewer_core::render::workflow::*;
 
 use crate::render::render_store::settle_render_frame;
-use crate::render::tile_cache::{
+use crate::render::layer_cache::{
     clear_detail_tiles, remember_base_layer, remember_detail_tile, BaseLayerCacheEntry,
     DetailTileCacheEntry, HostPresentState,
 };

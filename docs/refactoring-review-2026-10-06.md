@@ -51,7 +51,8 @@ renderViewportProgressiveIfNeeded 18 参（15 个可选位置参数）。Rust �
 zoom 子系统 4 名并存（zoom_host/zoom_interaction/zoom_state 别名已成事实主
 名）；decision.rs 与 zoom_decide.rs 一字之差；tile_v2/tile_cache_legacy 用
 版本号当语义；4 个同名 plan_builder.rs；getLastDisplayZoom 实为 231 行状态
-机。**处置：第三批。**
+机。**处置：第三批。** **部分已清退**（2026-10-08）：zoom 别名 + decision
+一字之差（ADR-0031）；tile 版本号命名（ADR-0032）。
 
 ### 死代码 / 夸夸其谈通用性
 **已删**（本分支）：core render/renderer.rs 的 PdfRenderer trait +
@@ -110,7 +111,9 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
    是活实现，HostPresentState / FrameCacheStoreResult / BaseLayerCacheEntry
    等经 tile_cache.rs shim 被 frame_cache / plan_builder / present_store /
    workflow（+2 测试）消费。坏味道是「名字撒谎 + shim」非死代码，处置改为
-   tile_v2/legacy 命名整肃（第二批）。
+   tile_v2/legacy 命名整肃。**已完成**（2026-10-08，ADR-0032）：`tile_v2.rs`
+   →`tile.rs`、`tile_cache_legacy.rs`→`layer_cache.rs`，删 core 说谎 shim 与
+   UI 过度导出 shim，消费者直引 canonical。
 2. **stageViewportCanvasFromSource 不是死代码**：vector_host.ts:634/719 在
    用；它是与 presentViewportCanvasFromSource 同签名的纯转发别名，属改名合并
    候选（第二批）。
@@ -149,5 +152,7 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   兼容面，不在本轮范围）；✅ zoom 三别名（zoom_host/zoom_interaction/
   zoom_state）+ decision.rs 再导出 hub 清退——11 处调用迁移 canonical
   `render::zoom::` facade，文件物理删除，哨兵固化（2026-10-08，ADR-0031）；
-  ⏳ 其余 shim/别名清退（约 17 个纯 re-export、约 60 调用点，先补哨兵）；
-  ⏳ tile_v2/legacy 改名。
+  ✅ tile 版本号命名整肃——`tile_v2.rs`→`tile.rs`、`tile_cache_legacy.rs`
+  →`layer_cache.rs`，删 core/UI 两个说谎 shim，core+UI 共 9 处引用迁移
+  canonical，哨兵固化（2026-10-08，ADR-0032）；
+  ⏳ 其余 shim/别名清退（约 15 个纯 re-export、约 60 调用点，先补哨兵）。

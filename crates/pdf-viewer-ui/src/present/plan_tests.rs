@@ -135,7 +135,7 @@ fn settle_render_above_pixel_budget_uses_viewport_tile() {
 // bitmap stayed CSS-upscaled (measured R=0.812, edges 2x softer than native).
 
 use crate::editor::session::render_scene_key;
-use crate::render::tile_cache::{BaseLayerCacheEntry, HostPresentState};
+use crate::render::layer_cache::{BaseLayerCacheEntry, HostPresentState};
 use crate::present::present_store::{
     reset_frame_cache, store_frame_cache_entry, PRESENT_STATE,
 };

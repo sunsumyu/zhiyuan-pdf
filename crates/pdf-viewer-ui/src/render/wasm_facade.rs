@@ -180,28 +180,28 @@ pub fn facade_next_tile_request() -> JsValue {
 /// Mark a tile as rendering
 #[wasm_bindgen(js_name = "renderFacadeMarkTileRendering")]
 pub fn facade_mark_tile_rendering(page: u16, zoom: f32, dpr: f32, x: i32, y: i32) -> bool {
-    let key = pdf_viewer_core::render::tile_v2::TileKey::new(page, zoom, dpr, x, y);
+    let key = pdf_viewer_core::render::tile::TileKey::new(page, zoom, dpr, x, y);
     with_tile_manager(|mgr| mgr.mark_rendering(&key))
 }
 
 /// Mark a tile as ready
 #[wasm_bindgen(js_name = "renderFacadeMarkTileReady")]
 pub fn facade_mark_tile_ready(page: u16, zoom: f32, dpr: f32, x: i32, y: i32) -> bool {
-    let key = pdf_viewer_core::render::tile_v2::TileKey::new(page, zoom, dpr, x, y);
+    let key = pdf_viewer_core::render::tile::TileKey::new(page, zoom, dpr, x, y);
     with_tile_manager(|mgr| mgr.mark_ready(&key))
 }
 
 /// Flip a Rendering tile back to Pending (dropped render / render error)
 #[wasm_bindgen(js_name = "renderFacadeResetTile")]
 pub fn facade_reset_tile(page: u16, zoom: f32, dpr: f32, x: i32, y: i32) -> bool {
-    let key = pdf_viewer_core::render::tile_v2::TileKey::new(page, zoom, dpr, x, y);
+    let key = pdf_viewer_core::render::tile::TileKey::new(page, zoom, dpr, x, y);
     with_tile_manager(|mgr| mgr.reset_stale_rendering(&key))
 }
 
 /// Check if a tile is ready for display
 #[wasm_bindgen(js_name = "renderFacadeIsTileReady")]
 pub fn facade_is_tile_ready(page: u16, zoom: f32, dpr: f32, x: i32, y: i32) -> bool {
-    let key = pdf_viewer_core::render::tile_v2::TileKey::new(page, zoom, dpr, x, y);
+    let key = pdf_viewer_core::render::tile::TileKey::new(page, zoom, dpr, x, y);
     with_tile_manager(|mgr| mgr.is_tile_ready(&key))
 }
 

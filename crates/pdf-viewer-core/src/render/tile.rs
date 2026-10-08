@@ -1,10 +1,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Tile-based rendering system v2
+// Tile primitives — tile key, state, and LRU cache.
 //
-// Replaces the base+detail layer architecture with pure tile-based rendering.
 // Each tile is 512×512 logical pixels, rendered at device pixel ratio for
-// high-resolution output. Uses independent LRU cache with priority-based
-// rendering (viewport tiles first).
+// high-resolution output. Uses an independent LRU cache with priority-based
+// rendering (viewport tiles first). Tile scheduling/queueing lives in
+// tile_scheduler / tile_manager.
 //
 // See docs/adr/0003-tile-based-rendering.md
 // ─────────────────────────────────────────────────────────────────────────────

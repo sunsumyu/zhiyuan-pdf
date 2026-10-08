@@ -1,3 +1,13 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Layer cache — base+detail layer reuse and frame-key retention.
+//
+// Holds the host present state (`HostPresentState`) with the active and recent
+// base-layer / detail-tile entries, plus the frame-key retention state
+// (`HostFrameCacheState`). Reuse decisions judge real on-screen stretch (see
+// DetailTileCacheEntry::render_zoom) against the preview/settled budgets.
+// Consumed by frame_cache / plan_builder / present_store / workflow.
+// ─────────────────────────────────────────────────────────────────────────────
+
 use serde::{Deserialize, Serialize};
 
 const DETAIL_TILE_REUSE_MARGIN: f32 = 96.0;

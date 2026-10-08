@@ -1,4 +1,4 @@
-use crate::render::tile_cache::{
+use crate::render::layer_cache::{
     clear_frame_cache_keys, store_frame_cache_key, touch_frame_cache_key, FrameCacheStoreResult,
     HostFrameCacheState,
 };
