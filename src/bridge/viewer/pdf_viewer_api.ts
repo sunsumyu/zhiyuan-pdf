@@ -350,14 +350,17 @@ function wait(ms: number): Promise<void> {
     return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-async function runPageTurnBench(options: PageTurnBenchOptions = {}): Promise<{
+async function runPageTurnBench(
+    options: PageTurnBenchOptions = {},
+    readCurrentPage: () => number | null,
+): Promise<{
     count: number;
     intervalMs: number;
     settleMs: number;
     direction: 'next' | 'prev';
     awaitEach: boolean;
-    startPage: number;
-    endPage: number;
+    startPage: number | null;
+    endPage: number | null;
     dispatchElapsedMs: number;
     totalElapsedMs: number;
 }> {
@@ -369,7 +372,7 @@ async function runPageTurnBench(options: PageTurnBenchOptions = {}): Promise<{
     const direction = options.direction === 'prev' ? 'prev' : 'next';
     const awaitEach = options.awaitEach === true;
     const startedAt = performance.now();
-    const startPage = (window as any).__getCurrentPage?.() ?? null;
+    const startPage = readCurrentPage();
 
     emitPdfDiagnostic('PROF', 'page-turn.bench-start', {
         count,
@@ -382,7 +385,7 @@ async function runPageTurnBench(options: PageTurnBenchOptions = {}): Promise<{
 
     for (let index = 0; index < count; index += 1) {
         const pressAt = performance.now();
-        const pageBefore = (window as any).__getCurrentPage?.() ?? null;
+        const pageBefore = readCurrentPage();
         emitPdfDiagnostic('PROF', 'page-turn.bench-press', {
             index,
             direction,
@@ -405,7 +408,7 @@ async function runPageTurnBench(options: PageTurnBenchOptions = {}): Promise<{
         await wait(settleMs);
     }
     const endedAt = performance.now();
-    const endPage = (window as any).__getCurrentPage?.() ?? null;
+    const endPage = readCurrentPage();
     emitPdfDiagnostic('PROF', 'page-turn.bench-end', {
         count,
         intervalMs,
@@ -455,13 +458,13 @@ export function registerPdfViewerAPI(deps: PdfViewerApiDeps): PdfViewerAPI {
         deps.syncTextEditButton();
     };
     w.__pdfViewerGeometryProbe = deps.geometryProbe;
-    w.__getCurrentPage = () => deps.readCurrentPage();
 
     // Bind legacy window.* functions for backward compatibility
     w.openPdfFile = (path?: string) => globalApi!.openPdfFile(path);
     w.pdfPrevPage = () => globalApi!.prevPage();
     w.pdfNextPage = () => globalApi!.nextPage();
-    w.pdfRunPageTurnBench = (options?: PageTurnBenchOptions) => runPageTurnBench(options);
+    w.pdfRunPageTurnBench = (options?: PageTurnBenchOptions) =>
+        runPageTurnBench(options, deps.readCurrentPage);
     w.pdfZoomChange = (val: string) => globalApi!.setZoom(val);
     w.closePdf = () => globalApi!.closePdf();
     w.pdfUndo = () => globalApi!.undo();

@@ -64,12 +64,10 @@ function isFrameCurrent(frameToken?: number): boolean {
 
 function getCurrentPageIndex(): number | null {
     try {
-        const w = window as any;
-        if (typeof w.__getCurrentPage === 'function') {
-            return w.__getCurrentPage();
-        }
-    } catch {}
-    return null;
+        return viewerSession.read().currentPage;
+    } catch {
+        return null;
+    }
 }
 
 function resolveAssetRole(pageIndex: number, frameToken?: number, explicitRole?: 'current' | 'prefetch'): 'current' | 'prefetch' {

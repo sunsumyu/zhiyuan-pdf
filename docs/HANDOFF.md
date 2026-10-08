@@ -4,6 +4,39 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-08（第三批抽象项）— 收拢 window.__getCurrentPage 隐藏耦合（ADR-0030）
+
+- **立项**：立项报告 §二 隐藏耦合点名具体违例「vector_host 绕过注入 deps 直读
+  window.__getCurrentPage 判 stale」；§六 第三批「window 全局收拢」。
+- **取证**：全仓检索 `__getCurrentPage`——**无任何外部消费者**（E2E 无引用、
+  index.html 无引用、Rust 无 `get_current_page`/`js_name` 绑定）。唯一写入点
+  `pdf_viewer_api.ts:458` 的值即 `deps.readCurrentPage()` = `viewerSession.
+  read().currentPage`（`src/bridge/index.ts:48`）——读取方与写入方读的是**同
+  一个值**，全局只是把注入依赖绕一圈暴露到 window。纯内部耦合通道。
+- **红灯契约先行**：`src/__tests__/window_global_coupling.test.ts` 4 例——无源
+  码引用、无 E2E 引用、vector_host 走 `configureVectorHostRuntime` 且无全局、
+  vector_page_bundle 走 `viewerSession.read().currentPage`。先红 3/4（E2E 例本
+  就绿）→ 实现后 4/4 绿。哨兵扫描须排除自身 `__tests__` 目录（否则自指）。
+- **最小实现**：删全局；3 处内部读取改走注入面——① `vector_page_bundle`
+  `getCurrentPageIndex()` 改 `viewerSession.read().currentPage`（模块早已持有
+  viewerSession）；② `vector_host` 新增 `configureVectorHostRuntime({readCurrent
+  Page})` seam（与既有 `configureVectorPageBundleRuntime` 同构 idiom），两个
+  staleness 判定改调模块级 helper，`pdf_runtime` 构造期一并注入；③
+  `runPageTurnBench` 增 `readCurrentPage` 形参由 `registerPdfViewerAPI` 传
+  `deps.readCurrentPage`，并订正返回类型 `startPage/endPage: number → number |
+  null`（原声明与实现不符）。
+- **行为等价**：注入 reader 与旧全局**完全同源**（均 `viewerSession.read().
+  currentPage`）；异常路径同样回落 `null`（旧逻辑「全局缺失→不 stale」= 新逻辑
+  「reader 返回 null→不 stale」）。纯 TS 改动，无 Rust 变更。
+- **门禁**：core 279（未触 core）、clippy 双目标 0 warning、wasm 契约 25/25、
+  vitest **193/193**（189+4 哨兵）、tsc 0、TS 构建 0、**全量 E2E 19/19**（E2E 前
+  按宪法 §6 `npm run e2e:build`）。
+- **范围界定**：本轮**只**处理复核点名的 `__getCurrentPage` 具体违例；window 上
+  其余 30+ 个 `pdf*` 兼容绑定属**对外兼容面**（HTML/菜单/键盘调用），不属「内部
+  绕过注入 deps」，不在本轮范围。
+- **下一循环候选**：§六 第三批余项——其余 shim/别名清退（先补哨兵）、
+  tile_v2/legacy 改名；② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-08（第三批抽象项）— ZOOM_STATE 写入口 crate-private 化（ADR-0029）
 
 - **立项**：立项报告 §六 第三批「ZOOM_STATE 写入口 pub(crate) 化」。ADR-0001

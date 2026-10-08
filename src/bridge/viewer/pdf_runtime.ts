@@ -1,6 +1,6 @@
 import { ensureWasmInitialized, getWasmApi, targetInvokeV3 } from '../shared/wasm_loader';
 import type { WasmModule } from '../shared/wasm_loader';
-import { clearVectorHost, cancelWorkerRender, invalidateVectorRenderCache } from '../render/vector_host';
+import { clearVectorHost, cancelWorkerRender, invalidateVectorRenderCache, configureVectorHostRuntime } from '../render/vector_host';
 import { configureVectorPageBundleRuntime, prefetchAdjacentPages, findCachedBundle } from '../render/vector_page_bundle';
 import { updateTextLayer } from '../render/text_layer';
 import { clearRasterImageCache, warmRasterImage } from '../render/raster_image_cache';
@@ -95,6 +95,9 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
     configureVectorPageBundleRuntime({
         pagePresentationRuntime,
         viewerSession,
+    });
+    configureVectorHostRuntime({
+        readCurrentPage: () => viewerSession.read().currentPage,
     });
 
     function getCurrentPageWidthValue(): number {

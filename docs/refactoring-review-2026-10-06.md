@@ -70,7 +70,11 @@ stepProgressiveRender（onscreen）、verify_editor_bugs 生产导入。
 window 全局 30+ 个、三套命名并存（__pdf* / __PDF_* / 无前缀）；vector_host
 绕过注入 deps 直读 window.__getCurrentPage 判 stale。Rust 约 15 处
 thread_local 藏在非 *_store.rs 文件。**处置：第三批（Encapsulate Global
-Reference + thread_local 归位）。**
+Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）：
+点名违例 `window.__getCurrentPage` 已删——该全局无任何外部消费者，纯内部
+耦合通道；3 处内部直读（vector_host ×2 staleness、vector_page_bundle 资产
+角色、runPageTurnBench ×3 基准）全部改走注入面。window 上其余 `pdf*` 兼容
+绑定属对外兼容面（HTML/菜单/键盘调用），不在本轮范围。
 
 ## 三、测试基建
 
@@ -133,5 +137,9 @@ Reference + thread_local 归位）。**
   删除，4 处调用迁移 `read*`，哨兵固化（2026-10-08，ADR-0028）；✅ ZOOM_STATE
   写入口 pub(crate) 化——zoom_store 全项收 crate 内 + 删暴露出的死方法 as_str
   （2026-10-08，ADR-0029，code section 与基线逐字节同一证零运行时影响）；
-  ⏳ 其余 shim/别名清退（先补哨兵）；⏳ window 全局收拢；⏳ tile_v2/legacy
+  ✅ window 全局收拢（具体违例）——删 `window.__getCurrentPage`，3 处内部直读
+  改走注入面（vector_page_bundle 走 viewerSession、vector_host 新增
+  configureVectorHostRuntime、runPageTurnBench 走 deps.readCurrentPage），
+  哨兵固化（2026-10-08，ADR-0030；注：window 上其余 pdf* 兼容绑定属对外
+  兼容面，不在本轮范围）；⏳ 其余 shim/别名清退（先补哨兵）；⏳ tile_v2/legacy
   改名。

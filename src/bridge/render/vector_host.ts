@@ -69,6 +69,34 @@ function ensureVectorWorker(): Worker {
 export { invalidateVectorPageCache };
 export { VECTOR_CANVAS_ID, VECTOR_CONTAINER_ID };
 
+// ─── Injected runtime ─────────────────────────────────────────────
+//
+// The staleness guards below need the *current* page to decide whether an
+// in-flight render still belongs on screen. That value is owned by the
+// viewer session; this module must not reach for a `window` global to get it
+// (refactor §六 第三批 — Encapsulate Global Reference). The host is wired once
+// from pdf_runtime with the same reader the rest of the bridge uses.
+
+type VectorHostRuntime = {
+    readCurrentPage: () => number | null;
+};
+
+let hostRuntime: VectorHostRuntime = {
+    readCurrentPage: () => null,
+};
+
+export function configureVectorHostRuntime(deps: VectorHostRuntime): void {
+    hostRuntime = deps;
+}
+
+function readCurrentPage(): number | null {
+    try {
+        return hostRuntime.readCurrentPage();
+    } catch {
+        return null;
+    }
+}
+
 export type VectorRenderResult = {
     width: number;
     height: number;
@@ -380,16 +408,8 @@ export async function renderVectorPageWithPlan(
     const deferVisiblePresent = true;
 
     const isPipelineStale = (): boolean => {
-        try {
-            const w = window as any;
-            if (typeof w.__getCurrentPage === 'function') {
-                const currentPage = w.__getCurrentPage();
-                if (currentPage !== null && currentPage !== pageIndex) {
-                    return true;
-                }
-            }
-        } catch {}
-        return false;
+        const currentPage = readCurrentPage();
+        return currentPage !== null && currentPage !== pageIndex;
     };
 
     if (isPipelineStale()) {
@@ -850,16 +870,8 @@ async function renderViewportProgressiveIfNeeded(
 ): Promise<{ aborted?: boolean } | null> {
     const isProgressivePipelineStale = (): boolean => {
         if (path === undefined || pageIndex === undefined) return false;
-        try {
-            const w = window as any;
-            if (typeof w.__getCurrentPage === 'function') {
-                const currentPage = w.__getCurrentPage();
-                if (currentPage !== null && currentPage !== pageIndex) {
-                    return true;
-                }
-            }
-        } catch {}
-        return false;
+        const currentPage = readCurrentPage();
+        return currentPage !== null && currentPage !== pageIndex;
     };
 
     if (isProgressivePipelineStale()) {
