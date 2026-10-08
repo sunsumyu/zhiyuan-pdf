@@ -66,7 +66,7 @@ pub enum FindScope {
 //   Active    toolbar open, has query, >= 1 match
 //
 // The UI can use the state to disable / gray out buttons, show empty
-// state copy, etc. TS reads it via `FindSession::getState()`.
+// state copy, etc. TS reads it via `FindSession::readState()`.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

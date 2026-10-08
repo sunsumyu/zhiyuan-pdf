@@ -72,7 +72,7 @@ export function discard(): EditorResponse<void> | null {
 }
 
 export function getSnapshot(displayZoom: number): EditorResponse<SnapshotResult> | null {
-    return getSession()?.getSnapshot(displayZoom) ?? null;
+    return getSession()?.readSnapshot(displayZoom) ?? null;
 }
 
 export function isActive(): boolean {
@@ -137,11 +137,11 @@ export function applyFormat(action: EditorFormatAction): EditorResponse<CommitRe
 }
 
 export function getTextBlocks(pageIndex: number): EditorResponse<TextBlockInfo[]> | null {
-    return getSession()?.getTextBlocks(pageIndex) ?? null;
+    return getSession()?.readTextBlocks(pageIndex) ?? null;
 }
 
 export function getFormatState(): unknown {
-    return getSession()?.getFormatState() ?? null;
+    return getSession()?.readFormatState() ?? null;
 }
 
 // ── Region editor ───────────────────────────────────────────────

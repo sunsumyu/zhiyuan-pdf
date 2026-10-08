@@ -48,7 +48,7 @@ describe('Diagnose doubled page at 48%', () => {
                 ? Array.from(tiles.querySelectorAll('canvas')).map((c) => box(c))
                 : [];
             return {
-                zoomState: (window as any).wasmv3?.getZoomState?.(),
+                zoomState: (window as any).wasmv3?.readZoomState?.(),
                 wrapper: box(wrapper),
                 scroller: box(scroller as Element | null),
                 container: box(container),

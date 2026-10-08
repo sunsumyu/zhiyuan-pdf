@@ -9,7 +9,7 @@ pub use pdf_viewer_core::render::zoom_state::*;
 // Explicit enum for the Zoom domain state machine. Since ZoomController
 // (the WASM session handle) was deleted as TS-dead, this enum is
 // exposed only to Rust callers. A future re-created ZoomSession could
-// surface it via getState().
+// surface it via readState().
 //
 // Derived from HostZoomState fields on demand:
 //

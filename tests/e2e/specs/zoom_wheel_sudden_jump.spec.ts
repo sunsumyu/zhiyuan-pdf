@@ -59,7 +59,7 @@ describe('Zoom wheel sudden jump', () => {
                 const scroller = document.getElementById('pdf-scroll-container');
                 const container = document.getElementById('pdf-page-container');
                 return {
-                    zoom: (window as any).wasmv3?.getZoomState?.(),
+                    zoom: (window as any).wasmv3?.readZoomState?.(),
                     container: box('pdf-page-container'),
                     mainCanvas: box('pdf-vector-main-canvas'),
                     scrollLeft: scroller ? scroller.scrollLeft : -1,

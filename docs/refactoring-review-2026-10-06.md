@@ -60,8 +60,11 @@ canvas/renderer.rs 的孤儿 trait impl 与 3 个私有 helper、TS 的
 renderVectorPage / resetMainCanvasTransformOwner / hasVectorPageBundle /
 isPageBundleCached / tileFacade.isReady / renderApi.renderPage /
 stepProgressiveRender（onscreen）、verify_editor_bugs 生产导入。
-**仍存活**：约 12 个纯 re-export shim、9 处 #[allow(deprecated)]（双 API 面
-症状）、zoom 三别名、decision.rs hub——清退前需先补「旧路径无调用方」哨兵。
+**仍存活**：约 12 个纯 re-export shim、zoom 三别名、decision.rs hub——清退前
+需先补「旧路径无调用方」哨兵。**已清退**（2026-10-08，ADR-0028）：9 处
+`#[allow(deprecated)]`（双 API 面症状）连同 9 个旧 `get*` 导出一并删除，
+4 处真实调用迁移到 `read*`，哨兵
+`src/__tests__/wasm_deprecated_surface.test.ts` 固化「旧路径无调用方」。
 
 ### 隐藏耦合
 window 全局 30+ 个、三套命名并存（__pdf* / __PDF_* / 无前缀）；vector_host
@@ -126,5 +129,7 @@ Reference + thread_local 归位）。**
   backCanvas left/top 双写者合一（present_math 已铺路，涉及时序契约单独循环）。
 - **第三批（抽象补全）**：✅ ViewportGeometry 补 `readViewportRect()` /
   `readPageViewportOffset()`（2026-10-07，消 §一.5 的 4 处热路径旁路）；
-  ⏳ ZOOM_STATE 写入口 pub(crate) 化；⏳ shim/别名/deprecated 清退
-  （先补哨兵）；⏳ window 全局收拢；⏳ tile_v2/legacy 改名。
+  ✅ deprecated 双 API 面清退——9 旧 `get*` 导出 + 9 处 `#[allow(deprecated)]`
+  删除，4 处调用迁移 `read*`，哨兵固化（2026-10-08，ADR-0028）；⏳ ZOOM_STATE
+  写入口 pub(crate) 化；⏳ 其余 shim/别名清退（先补哨兵）；⏳ window 全局收拢；
+  ⏳ tile_v2/legacy 改名。

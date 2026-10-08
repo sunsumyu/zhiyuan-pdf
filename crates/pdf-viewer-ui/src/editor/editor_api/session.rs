@@ -344,13 +344,6 @@ impl EditorSession {
         )
     }
 
-    #[wasm_bindgen(js_name = "getSnapshot")]
-    #[allow(deprecated)]
-    #[deprecated(since = "0.2.0", note = "Use readSnapshot instead")]
-    pub fn get_snapshot(&self, display_zoom: f32) -> JsValue {
-        self.read_snapshot(display_zoom)
-    }
-
     /// Check if the session is in an active editing state.
     #[wasm_bindgen(js_name = "isActive")]
     pub fn is_active(&self) -> bool {
@@ -790,13 +783,6 @@ impl EditorSession {
         ok_response(blocks, false)
     }
 
-    #[wasm_bindgen(js_name = "getTextBlocks")]
-    #[allow(deprecated)]
-    #[deprecated(since = "0.2.0", note = "Use readTextBlocks instead")]
-    pub fn get_text_blocks(&self, page_index: u16) -> JsValue {
-        self.read_text_blocks(page_index)
-    }
-
     /// Read the format state of the active editor.
     #[wasm_bindgen(js_name = "readFormatState")]
     pub fn read_format_state(&self) -> JsValue {
@@ -807,18 +793,11 @@ impl EditorSession {
         to_value(&state).unwrap_or(JsValue::NULL)
     }
 
-    #[wasm_bindgen(js_name = "getFormatState")]
-    #[allow(deprecated)]
-    #[deprecated(since = "0.2.0", note = "Use readFormatState instead")]
-    pub fn get_format_state(&self) -> JsValue {
-        self.read_format_state()
-    }
-
     // ── P1: Event callbacks (§14.7) ─────────────────────────────
 
     /// Register a callback fired on every `SessionState` transition.
     /// The callback receives the new state as a camelCase string
-    /// (matches `getSnapshot().state`). Pass `null` to unregister.
+    /// (matches `readSnapshot().state`). Pass `null` to unregister.
     #[wasm_bindgen(js_name = "onStateChange")]
     pub fn on_state_change(&self, callback: JsValue) -> JsValue {
         if callback.is_null() || callback.is_undefined() {
@@ -838,7 +817,7 @@ impl EditorSession {
     }
 
     /// Register a callback fired on any session mutation (state or active block).
-    /// Arity-0 callback; observers should re-read state via `getSnapshot()`.
+    /// Arity-0 callback; observers should re-read state via `readSnapshot()`.
     /// Pass `null` to unregister.
     #[wasm_bindgen(js_name = "onChange")]
     pub fn on_change(&self, callback: JsValue) -> JsValue {

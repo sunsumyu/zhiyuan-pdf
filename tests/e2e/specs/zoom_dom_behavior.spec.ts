@@ -58,7 +58,7 @@ describe('Zoom DOM behavior', () => {
                     };
                 };
                 return {
-                    zoom: (window as any).wasmv3?.getZoomState?.(),
+                    zoom: (window as any).wasmv3?.readZoomState?.(),
                     container: box(document.getElementById('pdf-page-container')),
                     wrapper: box(document.getElementById('pdf-content-wrapper')),
                     scroller: box(document.getElementById('pdf-scroll-container')),

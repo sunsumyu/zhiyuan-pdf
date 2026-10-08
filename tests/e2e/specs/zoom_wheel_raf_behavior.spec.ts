@@ -30,7 +30,7 @@ describe('Zoom wheel RAF behavior', () => {
             };
             const scroller = document.getElementById('pdf-scroll-container');
             return {
-                zoom: (window as any).wasmv3?.getZoomState?.(),
+                zoom: (window as any).wasmv3?.readZoomState?.(),
                 container: read('pdf-page-container'),
                 scroller: scroller ? { scrollLeft: scroller.scrollLeft, scrollTop: scroller.scrollTop } : null,
             };
@@ -70,7 +70,7 @@ describe('Zoom wheel RAF behavior', () => {
             const started = performance.now();
             const read = () => {
                 const c = document.getElementById('pdf-page-container');
-                const z = (window as any).wasmv3?.getZoomState?.();
+                const z = (window as any).wasmv3?.readZoomState?.();
                 if (c && z) {
                     const r = c.getBoundingClientRect();
                     samples.push({

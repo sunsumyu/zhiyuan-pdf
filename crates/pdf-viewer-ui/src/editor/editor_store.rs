@@ -63,7 +63,7 @@ pub fn set_state_change_callback(cb: Option<js_sys::Function>) {
 }
 
 /// Install a callback fired on any session mutation (state OR active block).
-/// Arity-0; JS reads fresh state via `EditorSession.getSnapshot()` if needed.
+/// Arity-0; JS reads fresh state via `EditorSession.readSnapshot()` if needed.
 #[cfg(target_arch = "wasm32")]
 pub fn set_change_callback(cb: Option<js_sys::Function>) {
     CHANGE_CB.with(|slot| *slot.borrow_mut() = cb);
@@ -104,7 +104,7 @@ fn notify_change() {}
 #[cfg(target_arch = "wasm32")]
 fn state_camel_case(state: SessionState) -> &'static str {
     // Matches `serde(rename_all = "camelCase")` on `SessionState` so JS
-    // observers see the same string that `getSnapshot().state` produces.
+    // observers see the same string that `readSnapshot().state` produces.
     match state {
         SessionState::Viewing => "viewing",
         SessionState::Editing => "editing",

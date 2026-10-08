@@ -4,6 +4,38 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-08（第三批抽象项）— deprecated 双 API 面清退 + 源码哨兵（ADR-0028）
+
+- **立项**：立项报告 §一.5「双 API 面症状」+ §六 第三批「shim/别名/deprecated
+  清退（先补哨兵）」。wasm 边缘对每个读操作同时导出旧 `get*` 与新 `read*`，
+  旧名全挂 `#[deprecated]` + `#[allow(deprecated)]`（9 处）。
+- **取证（调用方全仓盘点）**：9 个旧导出逐个扫 Rust 内部 + TS bridge + E2E。
+  结论：**5 个零调用方，4 个仅剩 wasm 边界自身调用**——
+  `editor/api.ts` 的 `getSnapshot`/`getTextBlocks`/`getFormatState`（3）、
+  `pdf_runtime.ts` 的 `wasm.getZoomState?.()`（1）、5 个 E2E spec 的
+  `wasmv3?.getZoomState?.()`。TS 里其余 `getViewerSession` 命中**全是注入
+  deps 的本地读名**（`deps.getViewerSession()`），非 wasm 调用——哨兵据此
+  排除误报。
+- **红灯契约先行**：`src/__tests__/wasm_deprecated_surface.test.ts` 6 例——
+  无 `#[deprecated]`、无 `allow(deprecated)`、无 `js_name = "get*"` 旧导出、
+  bridge 不经 wasm 句柄调旧名、E2E 不读旧名、替代 `read*` 仍在。先红 **5/6**
+  （第 6 例「read* 仍在」本就绿）→ 清退后 6/6 绿。
+- **最小实现**：删 9 个旧导出 + 9 处抑制；迁移 4 处真实调用到 `read*`；
+  顺手更正 7 处指向旧名的陈旧 doc 注释（`application.rs` / `editor_store.rs`
+  ×2 / `session.rs` ×2 / `find_store.rs` / `zoom_store.rs`）。**TS 侧导出名
+  不变**（`getSnapshot` 等仍是 `editor/api.ts` 的公开名），仅内部转发换名。
+- **门禁**：core 279（未触 core）、clippy 双目标 0 warning（native workspace
+  exclude ui + wasm32 ui，均 `-D warnings`）、wasm 契约 **25/25**、vitest
+  **184/184**（178+6 新）、tsc 0、wasm 重建后 d.ts 旧名归零、**全量 E2E
+  19/19**（含上一循环判为壁钟 flake 的 `zoom_reknock_cadence` 本次转绿）。
+- **运维坑**：`cargo clippy -p pdf-viewer-ui` 裸跑必炸（`js_sys` 是 wasm32-only
+  dep，native 编译 64 error）——正确门禁是 CI 的双目标形式
+  （`--workspace --exclude pdf-viewer-ui` + `-p pdf-viewer-ui --target
+  wasm32-unknown-unknown`）。`pkg/` git-ignored，wasm 重建不污染提交。
+- **下一循环候选**：§六 第三批余项——ZOOM_STATE 写入口 pub(crate) 化、
+  其余 shim/别名清退（先补哨兵）、window 全局收拢、tile_v2/legacy 改名；
+  ② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-07（第三批抽象项）— ViewportGeometry 补 offset 读口，消 4 处热路径旁路（ADR-0014 修订）
 
 - **立项**：立项报告 §一.5（死门禁违例）。ADR-0014 只把 scroll container

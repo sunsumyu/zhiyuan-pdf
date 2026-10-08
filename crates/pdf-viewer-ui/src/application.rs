@@ -20,7 +20,7 @@
 //!
 //! **Aggregated state**
 //!
-//! `getState()` returns a snapshot of every domain's explicit state enum in one
+//! `readState()` returns a snapshot of every domain's explicit state enum in one
 //! call, so the TS bridge can drive conditional UI without N individual reads.
 
 use serde::Serialize;
@@ -168,17 +168,10 @@ impl Application {
     /// Aggregated state snapshot from every domain's explicit state enum.
     ///
     /// Returns `{ viewer, editor, find, review, zoom }` — one call instead of
-    /// five individual Session.getState() calls.
+    /// five individual Session.readState() calls.
     #[wasm_bindgen(js_name = "readState")]
     pub fn read_state(&self) -> JsValue {
         to_value(&snapshot_state()).unwrap_or(JsValue::NULL)
-    }
-
-    #[wasm_bindgen(js_name = "getState")]
-    #[allow(deprecated)]
-    #[deprecated(since = "0.2.0", note = "Use readState instead")]
-    pub fn get_state(&self) -> JsValue {
-        self.read_state()
     }
 
     // ── Event system (Nutrient borrowing #1) ────────────────────

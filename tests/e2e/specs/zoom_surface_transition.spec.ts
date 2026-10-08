@@ -33,7 +33,7 @@ describe('Surface transition on wheel', () => {
             const raster = document.getElementById('pdf-render-target') as HTMLElement | null;
             const vector = document.getElementById('pdf-page-container') as HTMLElement | null;
             const main = document.getElementById('pdf-vector-main-canvas') as HTMLCanvasElement | null;
-            const state = (window as any).wasmv3?.getZoomState?.();
+            const state = (window as any).wasmv3?.readZoomState?.();
             return {
                 raster: style(raster),
                 vector: style(vector),

@@ -27,13 +27,6 @@ pub fn read_zoom_state() -> JsValue {
     to_value(&zoom_controller::read_zoom_state()).unwrap_or(JsValue::NULL)
 }
 
-#[wasm_bindgen(js_name = "getZoomState")]
-#[allow(deprecated)]
-#[deprecated(since = "0.2.0", note = "Use read_zoom_state instead")]
-pub fn get_zoom_state() -> JsValue {
-    read_zoom_state()
-}
-
 #[wasm_bindgen(js_name = "setTargetZoom")]
 pub fn set_target_zoom(target_zoom: f32) {
     zoom_controller::set_target_zoom(target_zoom);

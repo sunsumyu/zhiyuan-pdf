@@ -108,7 +108,7 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
     function readZoomState(): ZoomStateSnapshot {
         try {
             const wasm = getWasmApi();
-            const state = wasm.getZoomState?.();
+            const state = wasm.readZoomState?.();
             const session = viewerSession.read();
             return {
                 currentZoom: state?.currentZoom ?? session.currentZoom,
