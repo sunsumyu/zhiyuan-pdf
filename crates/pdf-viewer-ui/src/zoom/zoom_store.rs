@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
 // Re-export pure data structures from core.
-pub use pdf_viewer_core::render::zoom_state::*;
+pub(crate) use pdf_viewer_core::render::zoom_state::*;
 
 // ─── ZoomSessionState (Batch 2 sec 4) ───────────────────────────
 //
@@ -25,18 +25,8 @@ pub enum ZoomSessionState {
     Previewing,
 }
 
-impl ZoomSessionState {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            ZoomSessionState::Idle => "Idle",
-            ZoomSessionState::Animating => "Animating",
-            ZoomSessionState::Previewing => "Previewing",
-        }
-    }
-}
-
 /// Snapshot of the current zoom state.
-pub fn read_zoom_session_state() -> ZoomSessionState {
+pub(crate) fn read_zoom_session_state() -> ZoomSessionState {
     ZOOM_STATE.with(|state| {
         let s = state.borrow();
         if (s.visual_zoom - s.target_zoom).abs() > f32::EPSILON {
@@ -48,23 +38,23 @@ pub fn read_zoom_session_state() -> ZoomSessionState {
 }
 
 thread_local! {
-    pub static ZOOM_STATE: RefCell<HostZoomState> =
+    pub(crate) static ZOOM_STATE: RefCell<HostZoomState> =
         RefCell::new(HostZoomState::default());
 }
 
-pub fn read_zoom_state() -> HostZoomState {
+pub(crate) fn read_zoom_state() -> HostZoomState {
     ZOOM_STATE.with(|state| state.borrow().clone())
 }
 
-pub fn with_zoom_state<R>(f: impl FnOnce(&HostZoomState) -> R) -> R {
+pub(crate) fn with_zoom_state<R>(f: impl FnOnce(&HostZoomState) -> R) -> R {
     ZOOM_STATE.with(|state| f(&state.borrow()))
 }
 
-pub fn with_zoom_state_mut<R>(f: impl FnOnce(&mut HostZoomState) -> R) -> R {
+pub(crate) fn with_zoom_state_mut<R>(f: impl FnOnce(&mut HostZoomState) -> R) -> R {
     ZOOM_STATE.with(|state| f(&mut state.borrow_mut()))
 }
 
-pub fn reset_zoom_state(initial_zoom: f32) {
+pub(crate) fn reset_zoom_state(initial_zoom: f32) {
     let zoom = sanitize_zoom(initial_zoom);
     ZOOM_STATE.with(|state| {
         *state.borrow_mut() = HostZoomState {

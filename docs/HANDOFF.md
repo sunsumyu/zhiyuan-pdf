@@ -4,6 +4,39 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-08（第三批抽象项）— ZOOM_STATE 写入口 crate-private 化（ADR-0029）
+
+- **立项**：立项报告 §六 第三批「ZOOM_STATE 写入口 pub(crate) 化」。ADR-0001
+  （缩放单一权威）+ ADR-0019（跟随渲染不得写权威）目前**只由 code review
+  纪律维持**——`zoom_store.rs` 的 `ZOOM_STATE` / `with_zoom_state_mut` /
+  `reset_zoom_state` 全声明 `pub`，权威被错误摆上公开面。
+- **取证**：`pdf-viewer-ui` 是 cdylib，**零 Rust 消费者**（workspace
+  `default-members` 排除、`src-tauri` 不依赖、`crates/` 无引用）。故这些
+  `pub` 无任何外部读者，只是把权威错误暴露。
+- **红灯契约先行**：`src/__tests__/zoom_store_visibility.test.ts` 5 例——
+  静态写口读口可见性 + 无裸 `pub fn` 残留。先红 5/5 → 实现后 5/5 绿。
+- **最小实现**：zoom_store 全项收 `pub(crate)`（写口 + 读口 + core 再导出），
+  单一可见性制度。**顺带删死方法 `ZoomSessionState::as_str`**——`pub(crate)`
+  化后 `dead_code` 立即报出它从未被调用（`pub` 此前把它从 lint 视野藏起来），
+  属本批次死代码清退主题。
+- **零运行时影响证明（关键）**：可见性关键字不改代码生成。同构建 A/B 取 wasm
+  二进制、解析 section 布局逐字节比 **code section（id 10）**：改前/改后均
+  1,566,006 字节**逐字节同一**；唯一差异（5 单字节）在 data section 元数据段。
+- **门禁**：core 279（未触 core）、clippy 双目标 0 warning、wasm 契约 25/25、
+  vitest **189/189**（184+5 哨兵）、tsc 0、**全量 E2E 19/19**。
+- **E2E 壁钟 flake 判读**：`zoom_reknock_cadence.spec.ts` 断言三个壁钟量
+  （`maxGap≤250ms`、`count≥20`、`tailEaseMedianRate≥16/s`）。本轮全量套件后
+  单跑该 spec 时 tailEaseMedianRate 波动 12.9–22.2/s、maxGap 偶超 253ms，
+  **几何断言 `maxTailStretch` 恒绿（3.06–3.79% ≤6%）**。因本改动 **code
+  section 与基线逐字节同一**，运行时不可能改变——波动纯属机况（同 ADR-0025/
+  0027 壁钟噪声类别）。最终全量 19/19，tailEaseMedianRate=20.2/s。未调阈值。
+- **运维坑**：Git Bash `/tmp` 写 wasm 拷贝不可靠（`cp` 后读不到）——二进制
+  比对用仓库内临时文件（`_*.wasm`）并即时删除。`git checkout -- <file>` 会
+  整文件回滚（本轮误用它清实验，连带丢了实现，需重贴）。
+- **下一循环候选**：§六 第三批余项——其余 shim/别名清退（先补哨兵）、window
+  全局收拢、tile_v2/legacy 改名；② pre-warm 已否决（ADR-0027）；① 用户手感
+  复验仍需用户。
+
 ## 会话 2026-10-08（第三批抽象项）— deprecated 双 API 面清退 + 源码哨兵（ADR-0028）
 
 - **立项**：立项报告 §一.5「双 API 面症状」+ §六 第三批「shim/别名/deprecated

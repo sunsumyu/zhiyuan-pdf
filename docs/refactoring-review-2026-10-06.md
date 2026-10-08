@@ -130,6 +130,8 @@ Reference + thread_local 归位）。**
 - **第三批（抽象补全）**：✅ ViewportGeometry 补 `readViewportRect()` /
   `readPageViewportOffset()`（2026-10-07，消 §一.5 的 4 处热路径旁路）；
   ✅ deprecated 双 API 面清退——9 旧 `get*` 导出 + 9 处 `#[allow(deprecated)]`
-  删除，4 处调用迁移 `read*`，哨兵固化（2026-10-08，ADR-0028）；⏳ ZOOM_STATE
-  写入口 pub(crate) 化；⏳ 其余 shim/别名清退（先补哨兵）；⏳ window 全局收拢；
-  ⏳ tile_v2/legacy 改名。
+  删除，4 处调用迁移 `read*`，哨兵固化（2026-10-08，ADR-0028）；✅ ZOOM_STATE
+  写入口 pub(crate) 化——zoom_store 全项收 crate 内 + 删暴露出的死方法 as_str
+  （2026-10-08，ADR-0029，code section 与基线逐字节同一证零运行时影响）；
+  ⏳ 其余 shim/别名清退（先补哨兵）；⏳ window 全局收拢；⏳ tile_v2/legacy
+  改名。
