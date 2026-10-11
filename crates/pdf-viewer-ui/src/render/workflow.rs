@@ -6,7 +6,7 @@ use crate::render::layer_cache::{
     clear_detail_tiles, remember_base_layer, remember_detail_tile, BaseLayerCacheEntry,
     DetailTileCacheEntry, HostPresentState,
 };
-use crate::viewport_refresh::{note_viewport_render_commit, HostViewportRefreshState};
+use pdf_viewer_core::render::viewport_refresh::{note_viewport_render_commit, HostViewportRefreshState};
 use crate::zoom::zoom_store::HostZoomState;
 use pdf_viewer_core::render::zoom::animation::commit_rendered_zoom;
 

@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 
 use pdf_viewer_core::models::{GlyphPaintPlan, VectorPageModel};
 
-use crate::editor::debug_trace::{
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::edit_target::edit_target_base_paragraph_id;
 use crate::editor::list_format::{collect_marker_overrides, resolve_active_marker_text};
 use crate::editor::mode::read_active_editor_state;
-use crate::editor::replacement_snapshot::replacement_target_from_patch_snapshot;
+use pdf_viewer_core::edit::replacement_snapshot::replacement_target_from_patch_snapshot;
 use crate::editor::session::ActiveEditorTarget;
 use crate::editor::source_identity::collect_target_source_object_indices;
 use crate::page::page_store::PAGE_STATE;
@@ -251,7 +251,7 @@ pub fn collect_paragraph_render_overlays(
 #[cfg(test)]
 mod persisted_overlay_tests {
     use super::*;
-    use crate::models::PersistableRegionPatch;
+    use pdf_viewer_core::persistence::models::PersistableRegionPatch;
     use crate::ui_state_store::{apply_patch_with_history, read_patch_state};
     use pdf_viewer_core::models::{
         BoundingBox, GlyphPaintPlan, GlyphPaintRegion, LayoutMode, LayoutParagraph, LayoutRole,

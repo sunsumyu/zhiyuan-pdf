@@ -4,6 +4,46 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-11（第三批抽象项）— 纯 re-export shim 清退 + E2E 端口漂移修复（ADR-0033）
+
+- **立项**：立项报告 §二 死代码 / §六 第三批「其余 shim/别名清退（先补哨兵）」。
+  复核点名「约 17 个纯 re-export shim、约 60 调用点」。
+- **取证**：枚举 UI 侧「行数少、以 `pub use` 为主」文件，逐一核对——18 个纯
+  再导出 shim（`dom_projection`/`style_mapper`/`viewport_refresh`/`models`/
+  `runtime` + `render/{frame_cache,layer,effective_page_plan,prepared_scene,
+  progressive}` + `present/plan` + `editor/{debug_trace,engine_state,
+  replacement_region,replacement_snapshot}` + `common/{bbox,debug,sanitize}`），
+  共 69 处 `crate::…` 调用点。判定：去掉注释仅剩 `pub use`；目标 core 模块均
+  `pub`；`pdf-viewer-ui` 无 Rust crate 消费者（src-tauri 走 wasm）；无再导出/
+  分组 use/`super::`/`$crate::` 转发链。非纯 shim 的 `chain_trace`/
+  `viewport_culling`/`canvas/mod.rs`/`session/mod.rs` 与有意聚合入口
+  `api.rs`/`editor_api`/`zoom/mod.rs` 保留。
+- **红灯哨兵先行**：`src/__tests__/shim_module_retirement.test.ts` 4 例——退役
+  文件不存在 / 无 UI 源引用旧路径（`crate::models`、`crate::runtime` 词边界；
+  `crate::render::layer` 要求尾随 `::` 以免误伤存活的 `render::layer_cache`）/
+  `lib.rs` 无退役顶层声明 / 各子 `mod.rs` 无退役声明。先红 4/4 → 实现后 4/4 绿。
+- **最小实现**：`git rm` 18 个 shim 文件；`lib.rs`/`render/mod.rs`/`editor/mod.rs`/
+  `common/mod.rs`/`present/mod.rs` 删对应 `pub mod`；69 处调用点 sed 迁移
+  canonical（`runtime`→`crate::app_controller`，`models`→
+  `pdf_viewer_core::persistence::models`，`present/plan`→
+  `pdf_viewer_core::render::present_plan`，其余同名迁 core 同名模块）。纯再导出
+  ——零运行时代码变更。**证据**：TS 构建产物哈希与 ADR-0032 逐字节相同
+  （`pdf_viewer_ui_bg-B1-rjpdl.wasm`、`index-ChMAr9Kp.js`）。
+- **E2E 环境事故（非回归）**：全量 E2E 首轮 19/19 全灭，报
+  `can not listen to address: 127.0.0.1:5210` + `connect ECONNREFUSED`。
+  取证：5210 `netstat` 显示空闲却绑不上；`netsh int ipv4 show excludedportrange
+  protocol=tcp` 显示 **Windows 保留段 5163–5262 覆盖 5210**（Hyper-V/WSL 动态
+  保留，随重启漂移）。根因：`wdio.conf.ts` 写死 `tauriDriverPort=5210`（历史
+  已从 4444 迁来过，复发）。修复：`pickPortPair()` 运行时探测排除段 + 监听端口，
+  从 4444 起挑一对空闲端口。修复后全量 **19/19**。postmortem →
+  `docs/bug-postmortems/2026-10-11-e2e-reserved-tcp-port.md`，AGENTS.md §四补条目。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **207**
+  （203+4 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。
+- **范围**：仅 UI 侧纯再导出 shim；core 自有 `crate::models` 不受影响。§六 第三批
+  抽象项至此**全部收口**（ADR-0028~0033）。
+- **下一循环候选**：② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户；
+  其余立项报告条目见 §六。
+
 ## 会话 2026-10-08（第三批抽象项）— tile 模块去版本号命名整肃（ADR-0032）
 
 - **立项**：立项报告 §二 神秘命名 / §五.1（误报更正）/ §六 第三批「tile_v2/

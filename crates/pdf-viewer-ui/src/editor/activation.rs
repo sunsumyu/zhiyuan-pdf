@@ -6,7 +6,7 @@ use pdf_viewer_core::geometry::coordinate_transform::{
 use pdf_viewer_core::models::BoundingBox;
 
 use crate::document::patch_persistence::{has_persistable_patches, save_persistable_patches};
-use crate::editor::debug_trace::{
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::editor_controller::{

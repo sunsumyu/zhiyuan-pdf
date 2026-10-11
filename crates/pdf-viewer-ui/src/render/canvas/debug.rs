@@ -4,12 +4,12 @@
 //! active editor shell bbox, providing targeted debug instrumentation
 //! without per-draw overhead in the common case.
 
-use crate::common::bbox::bbox_intersects;
-use crate::editor::debug_trace::{
+use pdf_viewer_core::geometry::bbox_ops::bbox_intersects;
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event, EditorDebugField,
 };
 use crate::editor::mode::read_active_editor_state;
-use crate::editor::replacement_region::paragraph_replacement_region;
+use pdf_viewer_core::edit::replacement_region::paragraph_replacement_region;
 use pdf_viewer_core::models::BoundingBox;
 
 pub(crate) fn active_shell_bbox_for_debug() -> Option<BoundingBox> {

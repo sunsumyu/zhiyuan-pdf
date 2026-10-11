@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::document::patch_persistence::has_persistable_patches;
-use crate::editor::debug_trace::{resolve_editor_debug_trace, EditorDebugTraceEvent};
+use pdf_viewer_core::edit::debug_trace::{resolve_editor_debug_trace, EditorDebugTraceEvent};
 use crate::editor::host_runtime::read_state as get_editor_host_state;
 use crate::editor::mode::is_text_edit_mode_enabled;
 use crate::editor::mode::read_active_editor_state;

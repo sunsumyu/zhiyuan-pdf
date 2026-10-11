@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::common::sanitize::{sanitize_non_negative, sanitize_positive};
+use pdf_viewer_core::common::sanitize::{sanitize_non_negative, sanitize_positive};
 use crate::present::plan_builder::compute_viewport_layout_result;
 use crate::zoom::zoom_controller::set_visual_layout;
 

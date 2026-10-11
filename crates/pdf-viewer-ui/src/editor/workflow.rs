@@ -2,7 +2,7 @@ use pdf_viewer_core::models::PageState;
 use wasm_bindgen::JsValue;
 
 use crate::editor::session::{is_text_edit_enabled, ActiveEditorTarget};
-use crate::models::PersistableRegionPatch;
+use pdf_viewer_core::persistence::models::PersistableRegionPatch;
 use pdf_viewer_core::edit::bridge::{
     build_active_editor_target, build_paragraph_patch as core_build_paragraph_patch,
     collect_paragraph_interaction_targets,

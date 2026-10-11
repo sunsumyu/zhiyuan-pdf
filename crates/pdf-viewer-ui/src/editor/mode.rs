@@ -1,4 +1,4 @@
-use crate::editor::engine_state::LiveEditorParagraphState;
+use pdf_viewer_core::edit::engine_state::LiveEditorParagraphState;
 use crate::editor::session::{
     active_edit_paragraph_id, active_editor_state, active_editor_target,
     close_active_editor as session_close_active_editor, is_text_edit_enabled,

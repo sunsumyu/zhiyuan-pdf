@@ -1,7 +1,7 @@
 use crate::present::plan_builder::FramePlanRequest;
 use crate::present::present_store::resolve_viewport_refresh;
 use crate::viewer::viewer_controller::read_session;
-use crate::viewport_refresh::ViewportRefreshDecision;
+use pdf_viewer_core::render::viewport_refresh::ViewportRefreshDecision;
 use crate::zoom::zoom_controller::read_zoom_state;
 
 pub fn resolve_host_scroll_refresh(request: &FramePlanRequest) -> ViewportRefreshDecision {

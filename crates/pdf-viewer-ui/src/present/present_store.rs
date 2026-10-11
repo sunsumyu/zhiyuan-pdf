@@ -4,7 +4,7 @@ use crate::editor::session::render_scene_key;
 use crate::present::plan_builder::{
     build_frame_plan_result as inner_build_frame_plan_result, FramePlanRequest, FramePlanResult,
 };
-use crate::render::frame_cache::{
+use pdf_viewer_core::render::frame_cache::{
     reset_frame_cache as inner_reset_frame_cache,
     resolve_viewport_refresh as inner_resolve_viewport_refresh,
     store_frame_cache_entry as inner_store_frame_cache_entry,
@@ -19,7 +19,7 @@ use crate::render::workflow::{
     settle_render_frame_inner, RenderFrameEnvelope, RenderFrameTransition,
 };
 use crate::viewer::viewer_store;
-use crate::viewport_refresh::{HostViewportRefreshState, ViewportRefreshDecision};
+use pdf_viewer_core::render::viewport_refresh::{HostViewportRefreshState, ViewportRefreshDecision};
 use crate::zoom::zoom_store;
 
 thread_local! {

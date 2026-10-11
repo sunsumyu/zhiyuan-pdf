@@ -1,7 +1,7 @@
 use wasm_bindgen::JsCast;
 use web_sys::HtmlCanvasElement;
 
-use crate::editor::debug_trace::{
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::host_runtime::read_state as get_editor_host_state;

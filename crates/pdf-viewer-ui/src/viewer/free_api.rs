@@ -22,12 +22,12 @@ pub fn init_page_context(
 ) {
     let mut vector_model: VectorPageModel = serde_json::from_str(&vector_model_json)
         .unwrap_or_else(|e| {
-            crate::editor::debug_trace::record_editor_debug_event(
+            pdf_viewer_core::edit::debug_trace::record_editor_debug_event(
                 "wasm.init",
                 "json_error",
                 vec![
-                    crate::editor::debug_trace::editor_debug_field("error", e.to_string()),
-                    crate::editor::debug_trace::editor_debug_field(
+                    pdf_viewer_core::edit::debug_trace::editor_debug_field("error", e.to_string()),
+                    pdf_viewer_core::edit::debug_trace::editor_debug_field(
                         "json_len",
                         vector_model_json.len(),
                     ),
@@ -38,21 +38,21 @@ pub fn init_page_context(
     // 解压调色板：后端将高频颜色替换为 palette 索引以减小 IPC 体积，
     // 前端需要在此还原为实际颜色字符串，否则路径会因 fill/stroke color 为 None 而消失。
     vector_model.decompress_palette();
-    crate::editor::debug_trace::record_editor_debug_event(
+    pdf_viewer_core::edit::debug_trace::record_editor_debug_event(
         "wasm.init",
         "model_parsed",
-        vec![crate::editor::debug_trace::editor_debug_field(
+        vec![pdf_viewer_core::edit::debug_trace::editor_debug_field(
             "object_count",
             vector_model.objects.len(),
         )],
     );
     let paint_plan: GlyphPaintPlan = serde_json::from_str(&glyph_plan_json).unwrap_or_else(|e| {
-        crate::editor::debug_trace::record_editor_debug_event(
+        pdf_viewer_core::edit::debug_trace::record_editor_debug_event(
             "wasm.init",
             "glyph_plan_json_error",
             vec![
-                crate::editor::debug_trace::editor_debug_field("error", e.to_string()),
-                crate::editor::debug_trace::editor_debug_field("json_len", glyph_plan_json.len()),
+                pdf_viewer_core::edit::debug_trace::editor_debug_field("error", e.to_string()),
+                pdf_viewer_core::edit::debug_trace::editor_debug_field("json_len", glyph_plan_json.len()),
             ],
         );
         GlyphPaintPlan::default()
@@ -79,7 +79,7 @@ pub fn set_current_page(page_index: u16) {
 /// 这个函数是 wasm 直接暴露的，TS 侧 wrapper 直接调即可。
 #[wasm_bindgen(js_name = "dumpEditorDebugTrace")]
 pub fn dump_editor_debug_trace(filter_substr: Option<String>) -> u32 {
-    let events = crate::editor::debug_trace::resolve_editor_debug_trace();
+    let events = pdf_viewer_core::edit::debug_trace::resolve_editor_debug_trace();
     let needle = filter_substr.unwrap_or_default();
     let mut printed = 0u32;
     for ev in &events {

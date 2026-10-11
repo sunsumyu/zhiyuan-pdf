@@ -6,7 +6,7 @@ use crate::editor::activation::{
 use crate::editor::command::{
     apply_editor_input_command, apply_input_with_host, EditorInputCommand,
 };
-use crate::editor::debug_trace::{
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::editor_controller::{

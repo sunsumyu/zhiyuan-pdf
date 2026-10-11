@@ -2,8 +2,8 @@ use std::cell::RefCell;
 
 use pdf_viewer_core::models::{GlyphPaintPlan, PageState, VectorPageModel};
 
-use crate::render::prepared_scene::PreparedPageScene;
-use crate::render::progressive::ProgressiveVectorRenderTask;
+use pdf_viewer_core::render::prepared_scene::PreparedPageScene;
+use pdf_viewer_core::render::progressive::ProgressiveVectorRenderTask;
 
 thread_local! {
     pub static PAGE_STATE: RefCell<PageState> = RefCell::new(PageState::default());

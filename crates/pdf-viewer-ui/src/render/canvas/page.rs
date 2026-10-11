@@ -4,7 +4,7 @@
 //! `render_vector_slice` time-slices progressive rendering of vector objects.
 
 use super::CanvasRenderer;
-use crate::editor::debug_trace::{
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::paragraph_overlay::{
@@ -13,12 +13,12 @@ use crate::editor::paragraph_overlay::{
 use crate::render::canvas_overlay::{
     draw_active_editor_shell_overlay_page, draw_persisted_paragraph_overlay_page,
 };
-use crate::render::effective_page_plan::{
+use pdf_viewer_core::render::effective_page_plan::{
     build_effective_glyph_render_plan, build_effective_vector_render_plan,
     EffectiveGlyphRenderEntry, EffectiveVectorRenderEntry,
 };
-use crate::render::prepared_scene::PreparedPageScene;
-use crate::render::progressive::ProgressiveVectorRenderTask;
+use pdf_viewer_core::render::prepared_scene::PreparedPageScene;
+use pdf_viewer_core::render::progressive::ProgressiveVectorRenderTask;
 use crate::viewport_culling::{glyph_run_intersects_viewport, resolve_page_viewport_bbox};
 use pdf_viewer_core::models::PageState;
 
@@ -201,12 +201,12 @@ impl CanvasRenderer {
                     }
                     EffectiveVectorRenderEntry::ParagraphOverlay(overlay) => {
                         let replacement_region =
-                            crate::editor::replacement_region::paragraph_replacement_region(
+                            pdf_viewer_core::edit::replacement_region::paragraph_replacement_region(
                                 &overlay.target,
                             );
                         let overlay_cull_bbox =
                             replacement_region.viewport_cull_bbox_for_page_width(plan.width);
-                        let intersects = crate::common::bbox::bbox_intersects(
+                        let intersects = pdf_viewer_core::geometry::bbox_ops::bbox_intersects(
                             &overlay_cull_bbox,
                             &viewport_bbox,
                         );

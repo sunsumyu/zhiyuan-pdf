@@ -1,8 +1,8 @@
-use crate::editor::debug_trace::{
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::document_edit_ops::{delete_backward, delete_forward, insert_text};
-use crate::editor::engine_state::LiveEditorParagraphState;
+use pdf_viewer_core::edit::engine_state::LiveEditorParagraphState;
 use crate::editor::mode::read_active_editor_state;
 use crate::editor::navigation::execute_editor_navigation_key;
 use crate::editor::session::{

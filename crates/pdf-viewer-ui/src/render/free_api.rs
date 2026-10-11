@@ -24,7 +24,7 @@ use crate::render::host_runtime::{
     advance_render_loop_frame as inner_advance_render_loop_frame,
     queue_render_loop_frame as inner_queue_render_loop_frame,
 };
-use crate::render::layer::{
+use pdf_viewer_core::render::layer::{
     resolve_layer_execution_plan as inner_resolve_layer_execution_plan,
     resolve_layer_present_decision as inner_resolve_layer_present_decision,
     resolve_render_execution_plan as inner_resolve_render_execution_plan,

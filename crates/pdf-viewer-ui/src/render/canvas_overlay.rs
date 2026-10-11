@@ -1,10 +1,10 @@
-use crate::common::debug::truncate_debug_text;
-use crate::editor::debug_trace::{
+use pdf_viewer_core::common::debug::truncate_debug_text;
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::draft_layout::build_persisted_overlay_render_plan;
 use crate::editor::paragraph_overlay::ParagraphRenderOverlay;
-use crate::editor::replacement_region::paragraph_replacement_region;
+use pdf_viewer_core::edit::replacement_region::paragraph_replacement_region;
 use crate::editor::session::ActiveEditorTarget;
 use crate::editor::text_geometry::measure_editor_layout_text_width as measure_editor_layout_text_width_shared;
 use crate::render::canvas::{draw_text_run_core, CanvasRenderer, CoordinateMode};

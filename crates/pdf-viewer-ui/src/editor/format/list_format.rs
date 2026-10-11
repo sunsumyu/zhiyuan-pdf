@@ -6,8 +6,8 @@ use pdf_viewer_core::text::list_semantics::{
 };
 
 use crate::editor::edit_target::edit_target_base_paragraph_id;
-use crate::editor::engine_state::LiveEditorParagraphState;
-use crate::models::PersistableRegionPatch;
+use pdf_viewer_core::edit::engine_state::LiveEditorParagraphState;
+use pdf_viewer_core::persistence::models::PersistableRegionPatch;
 use crate::ui_state_store::{read_patch_state, GlobalPatchState};
 use pdf_viewer_core::edit::bridge::build_paragraph_patch_with_runs;
 
@@ -270,7 +270,7 @@ fn collect_ordered_page_paragraphs(plan: &GlyphPaintPlan) -> Vec<&GlyphPaintPara
 fn resolve_patch_for_base_paragraph<'a>(
     state: &'a GlobalPatchState,
     base_paragraph_id: &str,
-) -> Option<&'a crate::models::PersistableRegionPatch> {
+) -> Option<&'a pdf_viewer_core::persistence::models::PersistableRegionPatch> {
     state.paragraph_patches.get(base_paragraph_id).or_else(|| {
         state
             .paragraph_patches

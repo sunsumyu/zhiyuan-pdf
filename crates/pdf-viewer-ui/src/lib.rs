@@ -16,17 +16,12 @@ pub mod present;
 pub mod presentation;
 pub mod render;
 pub mod review;
-pub mod runtime;
-pub mod style_mapper;
 pub mod ui_state_store;
 pub mod viewer;
 pub mod viewport_culling;
-pub mod viewport_refresh;
 pub mod zoom;
 
 pub mod bridge;
-pub mod dom_projection;
-pub mod models;
 pub mod projection_workflow;
 
 // All legacy `pub use ... as ..._workflow` aliases were removed in Phase 3.

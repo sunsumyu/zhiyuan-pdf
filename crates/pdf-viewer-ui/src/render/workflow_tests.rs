@@ -13,7 +13,7 @@
 use super::workflow::settle_render_frame_inner;
 use crate::present::plan_builder::FramePlanResult;
 use crate::render::render_store::{reset_render_state, schedule_render_frame};
-use crate::viewport_refresh::HostViewportRefreshState;
+use pdf_viewer_core::render::viewport_refresh::HostViewportRefreshState;
 use crate::zoom::zoom_store::HostZoomState;
 
 fn mid_gesture_plan() -> FramePlanResult {

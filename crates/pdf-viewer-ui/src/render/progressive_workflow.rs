@@ -6,7 +6,7 @@ use crate::page::page_store::{
     set_progressive_task, with_page_and_scene, with_page_state, with_progressive_task_mut,
 };
 use crate::render::canvas::CanvasRenderer;
-use crate::render::progressive::{
+use pdf_viewer_core::render::progressive::{
     ProgressiveRenderStart, ProgressiveRenderStep, ProgressiveVectorRenderTask,
 };
 use crate::render::workflow::{
@@ -45,7 +45,7 @@ pub fn start_progressive_render() -> ProgressiveRenderStartResult {
         );
         if let Some(ref t) = task {
             let overlay_count = t.entries.iter()
-                .filter(|e| matches!(e, crate::render::effective_page_plan::EffectiveVectorRenderEntry::ParagraphOverlay(_)))
+                .filter(|e| matches!(e, pdf_viewer_core::render::effective_page_plan::EffectiveVectorRenderEntry::ParagraphOverlay(_)))
                 .count();
             crate::chain_trace!(
                 "progressive.task",

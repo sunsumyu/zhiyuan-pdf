@@ -38,7 +38,7 @@ pub enum EditorFormatAction {
 }
 
 fn build_active_editor_format_state(
-    live_state: &crate::editor::engine_state::LiveEditorParagraphState,
+    live_state: &pdf_viewer_core::edit::engine_state::LiveEditorParagraphState,
     changed: bool,
 ) -> ActiveEditorFormatState {
     ActiveEditorFormatState {

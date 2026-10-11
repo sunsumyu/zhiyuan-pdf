@@ -63,6 +63,13 @@ isPageBundleCached / tileFacade.isReady / renderApi.renderPage /
 stepProgressiveRender（onscreen）、verify_editor_bugs 生产导入。
 **仍存活**：约 17 个纯 re-export shim（`dom_projection`/`style_mapper`/
 `render::tile_cache` 等，约 60 调用点）——清退前需先补「旧路径无调用方」哨兵。
+**已清退**（2026-10-11，ADR-0033）：18 个 UI 侧纯再导出 shim 文件全部删除
+（`dom_projection`/`style_mapper`/`viewport_refresh`/`models`/`runtime` +
+`render/{frame_cache,layer,effective_page_plan,prepared_scene,progressive}` +
+`present/plan` + `editor/{debug_trace,engine_state,replacement_region,
+replacement_snapshot}` + `common/{bbox,debug,sanitize}`），69 处调用点迁移
+canonical core 路径，哨兵 `src/__tests__/shim_module_retirement.test.ts` 固化。
+（tile 两个 shim 已于 ADR-0032 先行清退。）
 **已清退**（2026-10-08，ADR-0028）：9 处
 `#[allow(deprecated)]`（双 API 面症状）连同 9 个旧 `get*` 导出一并删除，
 4 处真实调用迁移到 `read*`，哨兵
@@ -155,4 +162,5 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   ✅ tile 版本号命名整肃——`tile_v2.rs`→`tile.rs`、`tile_cache_legacy.rs`
   →`layer_cache.rs`，删 core/UI 两个说谎 shim，core+UI 共 9 处引用迁移
   canonical，哨兵固化（2026-10-08，ADR-0032）；
-  ⏳ 其余 shim/别名清退（约 15 个纯 re-export、约 60 调用点，先补哨兵）。
+  ✅ 其余 shim/别名清退——18 个 UI 侧纯再导出 shim 文件删除、69 处调用点迁移
+  canonical core 路径，哨兵固化（2026-10-11，ADR-0033）。

@@ -1,19 +1,15 @@
 pub mod activation;
 pub mod command;
-pub mod debug_trace;
 pub mod editor_api;
 pub mod editor_controller;
 pub mod editor_format;
 pub mod editor_store;
 pub mod editor_types;
-pub mod engine_state;
 pub mod host_mode;
 pub mod host_runtime;
 pub mod host_snapshot;
 pub mod mode;
 pub mod orchestrator;
-pub mod replacement_region;
-pub mod replacement_snapshot;
 pub mod workflow;
 
 // Sub-modules

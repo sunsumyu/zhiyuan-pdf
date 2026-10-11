@@ -1,11 +1,11 @@
 use std::cell::RefCell;
 
-use crate::editor::debug_trace::{
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
-use crate::editor::engine_state::LiveEditorParagraphState;
+use pdf_viewer_core::edit::engine_state::LiveEditorParagraphState;
 use crate::editor::session::history::LocalEditHistory;
-use crate::style_mapper::StyleMapper;
+use pdf_viewer_core::text::style_mapper::StyleMapper;
 use crate::ui_state_store::{
     current_paragraph_patch, current_paragraph_patch_text, current_patch_revision,
 };
@@ -129,7 +129,7 @@ pub fn open_paragraph_editor(paragraph_id: String, target: ActiveEditorTarget) -
                 live_state.style_mapper = StyleMapper {
                     spans: new_runs
                         .iter()
-                        .map(|run| crate::style_mapper::StyleSpan {
+                        .map(|run| pdf_viewer_core::text::style_mapper::StyleSpan {
                             text: run.text.clone(),
                             style: run.style.clone(),
                             is_decorative: false,

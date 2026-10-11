@@ -9,7 +9,7 @@ use pdf_viewer_core::typography::font_resolver::resolve_font_face as core_resolv
 use serde_wasm_bindgen::{from_value, to_value};
 use wasm_bindgen::prelude::*;
 
-use crate::dom_projection::{DomPointLike, DomRectLike};
+use pdf_viewer_core::geometry::dom_projection::{DomPointLike, DomRectLike};
 
 pub fn resolve_font_face(font_name: String, hints: JsValue) -> JsValue {
     let parsed_hints: Option<FontHints> = if hints.is_undefined() || hints.is_null() {
@@ -85,7 +85,7 @@ pub fn measure_dom_to_page_scale(
     page_height: f32,
 ) -> JsValue {
     let rect: DomRectLike = from_value(reference_rect).unwrap_or_default();
-    let result = crate::dom_projection::measure_dom_to_page_scale(&rect, page_width, page_height);
+    let result = pdf_viewer_core::geometry::dom_projection::measure_dom_to_page_scale(&rect, page_width, page_height);
     to_value(&result).unwrap_or(JsValue::NULL)
 }
 

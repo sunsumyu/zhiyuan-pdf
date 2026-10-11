@@ -1,12 +1,12 @@
 use wasm_bindgen::prelude::JsValue;
 
-use crate::common::sanitize::sanitize_positive;
-use crate::editor::debug_trace::{
+use pdf_viewer_core::common::sanitize::sanitize_positive;
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::list_format::resolve_active_marker_text;
 use crate::editor::orchestrator::commit::commit_pending_edit_if_any;
-use crate::editor::replacement_snapshot::build_edit_replacement_snapshot;
+use pdf_viewer_core::edit::replacement_snapshot::build_edit_replacement_snapshot;
 use crate::editor::session::{
     active_edit_paragraph_id, is_text_edit_enabled, open_paragraph_editor,
     set_active_editor_caret_index, sync_active_editor_input, ActiveEditorInputSyncResult,
@@ -16,7 +16,7 @@ use crate::editor::workflow::{
     build_region_text_patch as workflow_build_region_text_patch,
     open_paragraph_editor as workflow_open_paragraph_editor, resolve_paragraph_shell_bbox,
 };
-use crate::models::PersistableRegionPatch;
+use pdf_viewer_core::persistence::models::PersistableRegionPatch;
 use crate::page::page_store::with_page_state;
 use crate::zoom::zoom_store;
 use pdf_viewer_core::edit::target_resolution::{
@@ -361,7 +361,7 @@ pub fn build_active_editor_patch(new_text: String) -> Option<PersistableRegionPa
 }
 
 fn patch_is_noop(
-    active_state: &crate::editor::engine_state::LiveEditorParagraphState,
+    active_state: &pdf_viewer_core::edit::engine_state::LiveEditorParagraphState,
     patch: &PersistableRegionPatch,
 ) -> bool {
     let text_unchanged = patch.new_text == patch.original_text;

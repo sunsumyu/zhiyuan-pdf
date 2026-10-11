@@ -1,4 +1,4 @@
-use crate::editor::engine_state::LiveEditorParagraphState;
+use pdf_viewer_core::edit::engine_state::LiveEditorParagraphState;
 use js_sys::Date;
 
 #[derive(Debug, Clone)]

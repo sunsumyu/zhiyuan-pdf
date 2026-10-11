@@ -3,11 +3,11 @@
 use super::debug::{debug_bbox_intersects_active_shell, debug_log_canvas_method};
 use super::CanvasRenderer;
 use super::CoordinateMode;
-use crate::editor::debug_trace::{
+use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::render::canvas_overlay::path_bbox_summary;
-use crate::render::effective_page_plan::SuppressedVectorTextRuns;
+use pdf_viewer_core::render::effective_page_plan::SuppressedVectorTextRuns;
 use crate::viewport_culling::path_object_bbox;
 use pdf_viewer_core::models::{
     BoundingBox, VectorImageObject, VectorPathObject, VectorRenderObject, VectorTextObject,
