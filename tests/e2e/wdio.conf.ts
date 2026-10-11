@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { existsSync } from 'node:fs';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import type { Capabilities as Caps, Options } from '@wdio/types';
 
 // 本目录的 package.json 设了 "type": "commonjs" 覆盖根项目的 ESM，
@@ -27,9 +27,55 @@ const debugBinary = path.join(repoRoot, 'target', 'debug', 'pdf-viewer-standalon
 // `npm run e2e:build` 生成 debug 产物，默认用它，避免本地旧 release 干扰回归测试。
 const appBinary = existsSync(debugBinary) ? debugBinary : releaseBinary;
 const msedgedriverPath = path.join(repoRoot, 'tools', 'msedgedriver', 'msedgedriver.exe');
-// 4444/4445 and several nearby ranges can fall inside Windows excluded TCP ranges on some machines.
-const tauriDriverPort = 5210;
-const nativeDriverPort = 5211;
+
+/**
+ * 选一个 tauri-driver / msedgedriver 都绑得上的端口对。
+ *
+ * 历史坑：4444/4445 与 5210/5211 都可能落进 Windows 保留的 TCP 排除范围
+ * （`netsh int ipv4 show excludedportrange protocol=tcp`，Hyper-V/WSL 动态
+ * 保留，重启后漂移）。一旦命中，tauri-driver 报
+ * `can not listen to address: 127.0.0.1:<port>`，全部 E2E 以
+ * `session not created` 崩掉——环境问题，非回归。故这里探测排除范围 +
+ * 现有监听端口，动态挑一对空闲端口，不再写死。
+ */
+function isPortExcluded(): (p: number) => boolean {
+    const ranges: Array<[number, number]> = [];
+    try {
+        const out = execFileSync(
+            'netsh',
+            ['int', 'ipv4', 'show', 'excludedportrange', 'protocol=tcp'],
+            { encoding: 'utf8' },
+        );
+        for (const line of out.split(/\r?\n/)) {
+            const m = line.trim().match(/^(\d+)\s+(\d+)/);
+            if (m) ranges.push([Number(m[1]), Number(m[2])]);
+        }
+    } catch {
+        // netsh 不可用（非 Windows）时视为无排除。
+    }
+    return (p) => ranges.some(([lo, hi]) => p >= lo && p <= hi);
+}
+
+function pickPortPair(): [number, number] {
+    const excluded = isPortExcluded();
+    const listening = new Set<number>();
+    try {
+        const out = execFileSync('netstat', ['-ano', '-p', 'tcp'], { encoding: 'utf8' });
+        for (const line of out.split(/\r?\n/)) {
+            const m = line.match(/LISTENING\s+(\d+)/);
+            if (m) listening.add(Number(m[1]));
+        }
+    } catch {
+        // netstat 不可用时退化为仅看排除范围。
+    }
+    const free = (p: number): boolean => !excluded(p) && !listening.has(p);
+    for (let p = 4444; p < 5000; p++) {
+        if (free(p) && free(p + 1)) return [p, p + 1];
+    }
+    throw new Error('no free TCP port pair in 4444..5000 for tauri-driver / msedgedriver');
+}
+
+const [tauriDriverPort, nativeDriverPort] = pickPortPair();
 
 if (!existsSync(appBinary)) {
     throw new Error(

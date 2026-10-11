@@ -76,6 +76,10 @@ Tauri 桌面 PDF 查看器/编辑器。Rust workspace（`pdf-viewer-core` 纯计
 - `target/debug` 二进制被 `tauri dev` 覆盖成 dev 模式 → E2E 报
   "app HTML never loaded"：先 `npm run e2e:build`。
 - TEMP 盘满（scoped_dir* 写不进）→ E2E 全灭 "session not created"：清临时目录。
+- Windows 保留 TCP 端口（Hyper-V/WSL，`netsh int ipv4 show excludedportrange
+  protocol=tcp`，随重启漂移）吞掉 tauri-driver 绑定 → E2E 全灭
+  "can not listen to address" / "session not created"：端口已运行时探测
+  （见 `tests/e2e/wdio.conf.ts` pickPortPair），先查排除段再怪代码。
 - wdio 多个 `--spec` 参数互相覆盖（只跑最后一个）：用 glob，失败逐个单跑。
 - `cargo fmt` 会顺带改 `layout_engine.rs` / `editor_api/mod.rs` 的 import
   排序：提交前 `git checkout --` 还原。
