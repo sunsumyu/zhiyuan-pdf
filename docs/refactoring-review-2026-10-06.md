@@ -134,7 +134,9 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
    UI 过度导出 shim，消费者直引 canonical。
 2. **stageViewportCanvasFromSource 不是死代码**：vector_host.ts:634/719 在
    用；它是与 presentViewportCanvasFromSource 同签名的纯转发别名，属改名合并
-   候选（第二批）。
+   候选（第二批）。**已合并**（2026-10-12，ADR-0037）：删除别名声明，2 处调用
+   点（现位于提取后的 `renderVectorLayer` 内）改调 canonical
+   `presentViewportCanvasFromSource`，哨兵固化。
 3. **stepProgressiveRenderOffscreen 在 vector_worker.ts:111 在用**：只能删
    onscreen 版。
 
@@ -161,6 +163,8 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   `VectorLayerRenderContext` 参数对象，主函数 508→283 行，哨兵固化（2026-10-12，
   ADR-0035）；✅ renderViewportProgressiveIfNeeded 位置参收敛为
   `ViewportProgressiveRenderParams` 参数对象，哨兵固化（2026-10-12，ADR-0036）；
+  ✅ 清退 `stageViewportCanvasFromSource` 纯转发别名——2 处调用点改调 canonical
+  `presentViewportCanvasFromSource`，哨兵固化（2026-10-12，ADR-0037）；
   ✅ RENDER_STATE<serde_json::Value> 类型化——`RENDER_STATE:
   RefCell<HostRenderState<FramePlanResult>>`，消灭热路径 JSON 中转（实已完成：
   commit `18bf147`；本条目 2026-10-12 复核确认，清理「陈旧」标注）。

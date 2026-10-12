@@ -9,7 +9,6 @@ import {
     getRenderBufferCanvas,
     presentViewportCanvas,
     presentViewportCanvasFromSource,
-    stageViewportCanvasFromSource,
     type VectorHostRefs,
     VECTOR_CANVAS_ID,
     VECTOR_CONTAINER_ID,
@@ -806,7 +805,7 @@ async function renderVectorLayer(
                     cacheKey: layerCacheKey,
                 });
             } else {
-                stageViewportCanvasFromSource(
+                presentViewportCanvasFromSource(
                     refs,
                     cachedFrame,
                     layerViewportWidth,
@@ -891,7 +890,7 @@ async function renderVectorLayer(
             cacheKey: layerCacheKey,
         });
     } else {
-        stageViewportCanvasFromSource(
+        presentViewportCanvasFromSource(
             refs,
             renderedBuffer,
             layerViewportWidth,

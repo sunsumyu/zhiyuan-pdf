@@ -4,6 +4,25 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-12（第二批结构项）— 清退 stageViewportCanvasFromSource 别名（ADR-0037）
+
+- **立项**：复核 §五 审查误报更正 #2「stageViewportCanvasFromSource 是纯转发
+  别名，属改名合并候选（第二批）」。
+- **取证**：`vector_canvas_host.ts` 内两函数签名逐字相同，`stage…` 体是裸转发
+  `presentViewportCanvasFromSource(...)`；调用点仅 2 处（均在 `vector_host.ts`，
+  现位于 ADR-0035 提取后的 `renderVectorLayer` 内）。canonical 名
+  `presentViewportCanvasFromSource` 即 ADR-0034 单写者哨兵所钉。
+- **红灯哨兵先行**：`src/__tests__/stage_alias_retirement.test.ts` 3 例——别名
+  声明不存在 / 全 `src/`（除 `__tests__`）无引用 / canonical presenter 在原
+  调用点被调用。**实现前 3/3 红 → 实现后 3/3 绿**。
+- **最小实现**：删别名声明；2 处调用点改调 canonical；import 列表移除。
+  **仅改 TS**：wasm 产物哈希不变。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **223**
+  （220+3 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。改 TS → 先
+  `e2e:build`。
+- **下一循环候选**：复核 §一~§六 已全部兑现或经取证判定不做（见 §二 判定注记）；
+  ② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-12（第二批结构项）— renderViewportProgressiveIfNeeded 参数对象（ADR-0036）
 
 - **立项**：立项报告 §二 过长函数/过大模块「renderViewportProgressiveIfNeeded

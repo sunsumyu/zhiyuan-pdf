@@ -413,23 +413,3 @@ export function presentViewportCanvasFromSource(
     });
 }
 
-export function stageViewportCanvasFromSource(
-    refs: VectorHostRefs,
-    sourceCanvas: HTMLCanvasElement,
-    viewportWidth: number,
-    viewportHeight: number,
-    useViewportTile: boolean,
-    viewportLeft = 0,
-    viewportTop = 0,
-): void {
-    presentViewportCanvasFromSource(
-        refs,
-        sourceCanvas,
-        viewportWidth,
-        viewportHeight,
-        useViewportTile,
-        viewportLeft,
-        viewportTop,
-    );
-}
-
