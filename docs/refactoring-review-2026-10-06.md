@@ -155,10 +155,9 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   `VectorLayerRenderContext` 参数对象，主函数 508→283 行，哨兵固化（2026-10-12，
   ADR-0035）；✅ renderViewportProgressiveIfNeeded 位置参收敛为
   `ViewportProgressiveRenderParams` 参数对象，哨兵固化（2026-10-12，ADR-0036）；
-  ⏳
-  RENDER_STATE<serde_json::Value> 类型化（**实已完成**：commit `18bf147`，
-  `RENDER_STATE: RefCell<HostRenderState<FramePlanResult>>`，本条系陈旧，待复核
-  时清理）。
+  ✅ RENDER_STATE<serde_json::Value> 类型化——`RENDER_STATE:
+  RefCell<HostRenderState<FramePlanResult>>`，消灭热路径 JSON 中转（实已完成：
+  commit `18bf147`；本条目 2026-10-12 复核确认，清理「陈旧」标注）。
 - **第三批（抽象补全）**：✅ ViewportGeometry 补 `readViewportRect()` /
   `readPageViewportOffset()`（2026-10-07，消 §一.5 的 4 处热路径旁路）；
   ✅ deprecated 双 API 面清退——9 旧 `get*` 导出 + 9 处 `#[allow(deprecated)]`

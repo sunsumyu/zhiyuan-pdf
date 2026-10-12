@@ -20,8 +20,8 @@
 - **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **220**
   （216+4 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。改 TS → 先
   `e2e:build`。
-- **下一循环候选**：§六 第二批仅剩 RENDER_STATE 类型化条目**陈旧**（实已完成
-  commit `18bf147`，复核清理即可）；§二 余项 createTileLayer 644 /
+- **下一循环候选**：§六 第二批**全部兑现**（RENDER_STATE 类型化条目已复核确认
+  完成并清理「陈旧」标注）；§二 余项 createTileLayer 644 /
   createPdfViewerRuntime 594（过大函数）；② pre-warm 已否决（ADR-0027）；
   ① 用户手感复验仍需用户。
 
