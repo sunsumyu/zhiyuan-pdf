@@ -39,8 +39,11 @@ ADR-0009/0010/0024 声称三表面「共享同一呈现公式」，实测**共�
 takeFramePlan 函数体逐字相同。
 
 ### 过长函数 / 过大模块
-TS：renderVectorPageWithPlan 508 行（vector_host.ts:338-845，含 233 行内嵌
-闭包）、createTileLayer 644、createPdfViewerRuntime 594；
+TS：✅ renderVectorPageWithPlan 508 行（vector_host.ts:338-845，含 233 行内嵌
+闭包）→ **拆毕**（2026-10-12，ADR-0035）：233 行 `renderLayer` 闭包 Extract
+Function 为模块级 `renderVectorLayer` + Introduce Parameter Object
+（`VectorLayerRenderContext`），主函数降至 283 行；其余未动——createTileLayer
+644、createPdfViewerRuntime 594；
 renderViewportProgressiveIfNeeded 18 参（15 个可选位置参数）。Rust 仅 3 个
 超 300 行：parse_content_stream 603、build_vector_page_model_from_display_list
 379、build_frame_plan_result 312（混 render_reason/gesture/DPR 预算/缓存键
@@ -145,7 +148,10 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   目录卫生 + 宪法数字修正。
 - **第二批（结构）**：✅ 呈现公式收拢 present_math（2026-10-06）；✅ backCanvas
   left/top 双写者合一——presenter 的 detail 盒写让位 DetailOverlayOwner 单写者，
-  哨兵固化（2026-10-12，ADR-0034）；⏳ 拆 renderVectorPageWithPlan；⏳
+  哨兵固化（2026-10-12，ADR-0034）；✅ 拆 renderVectorPageWithPlan——233 行
+  `renderLayer` 闭包 Extract Function 为模块级 `renderVectorLayer` +
+  `VectorLayerRenderContext` 参数对象，主函数 508→283 行，哨兵固化（2026-10-12，
+  ADR-0035）；⏳
   RENDER_STATE<serde_json::Value> 类型化（**实已完成**：commit `18bf147`，
   `RENDER_STATE: RefCell<HostRenderState<FramePlanResult>>`，本条系陈旧，待复核
   时清理）。

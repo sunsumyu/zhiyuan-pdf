@@ -504,240 +504,6 @@ export async function renderVectorPageWithPlan(
         });
     }
 
-    const renderLayer = async (
-        layerPlan: RenderLayerRuntimePlan,
-        layerViewportLeft: number,
-        layerViewportTop: number,
-        layerViewportWidth: number,
-        layerViewportHeight: number,
-    ): Promise<{ aborted?: boolean }> => {
-        const layerUseViewportTile = !!layerPlan.useDetailLayer;
-        const layerCacheKey = layerPlan.cacheKey;
-        const layerRenderZoom = layerPlan.renderZoom;
-        // ADR-0026: the gesture reknock patch renders synchronously on the
-        // main thread. Eligibility is the frame plan's decision (core stays
-        // the authority); this is only the wiring.
-        const isGestureDirectRender = isGestureDirectRenderEligible(plan, layerUseViewportTile);
-
-        if (isPipelineStale() || abortStaleFrameIfNeeded(frameToken, 'ts.frame.stale.before-layer', {
-            pageIndex,
-            useViewportTile: layerUseViewportTile,
-            cacheKey: layerCacheKey,
-        })) {
-            return { aborted: true };
-        }
-
-        logRenderChain('ts.layer.begin', {
-            pageIndex,
-            bundleChanged,
-            useViewportTile: layerUseViewportTile,
-            layerRenderZoom,
-            displayZoom: plan.displayZoom,
-            baseRenderZoom: plan.baseRenderZoom,
-            viewportLeft: layerViewportLeft,
-            viewportTop: layerViewportTop,
-            viewportWidth: layerViewportWidth,
-            viewportHeight: layerViewportHeight,
-            cacheKey: layerCacheKey,
-        });
-
-        if (bundleChanged) {
-            logRenderChain('ts.page-context.init', {
-                pageIndex,
-                modelWidth: model.width,
-                modelHeight: model.height,
-                paintRegionCount: Array.isArray(paintPlan?.regions) ? paintPlan.regions.length : 0,
-                zoom: layerRenderZoom,
-                dpr,
-            });
-            renderApi.initPageContext(
-                JSON.stringify(model),
-                JSON.stringify(paintPlan),
-                layerRenderZoom,
-                dpr,
-                layerViewportLeft,
-                layerViewportTop,
-                layerViewportWidth,
-                layerViewportHeight,
-            );
-        } else {
-            logRenderChain('ts.page-context.viewport', {
-                pageIndex,
-                zoom: layerRenderZoom,
-                dpr,
-                viewportLeft: layerViewportLeft,
-                viewportTop: layerViewportTop,
-                viewportWidth: layerViewportWidth,
-                viewportHeight: layerViewportHeight,
-            });
-            renderApi.updatePageViewport(
-                layerRenderZoom,
-                dpr,
-                layerViewportLeft,
-                layerViewportTop,
-                layerViewportWidth,
-                layerViewportHeight,
-            );
-        }
-
-        // Editor overlay renders must bypass the frame cache because the
-        // cache key does not encode overlay/editor state.  A stale bitmap
-        // from the initial page load would show the un-suppressed original
-        // text instead of the edited replacement.
-        const isOverlayRender =
-            (plan as any).renderReason === 'editorVisibility' ||
-            (plan as any).renderReason === 'documentMutation';
-        // ADR-0026: direct-render frames bypass the READ too — a quantized
-        // band hit would skip a fresh render (reuse = choosing blur). The
-        // WRITE below is kept: settle reuse semantics are unchanged.
-        const cachedFrame = (isOverlayRender || isGestureDirectRender)
-            ? null
-            : readViewportFrameCache(layerCacheKey);
-        if (cachedFrame) {
-            const cacheKnown = renderApi.touchFrameCacheEntry(
-                layerUseViewportTile,
-                layerCacheKey,
-            );
-            if (cacheKnown === false) {
-                logRenderChain('ts.frame-cache.drop-stale', {
-                    pageIndex,
-                    useViewportTile: layerUseViewportTile,
-                    cacheKey: layerCacheKey,
-                });
-                deleteViewportFrameCacheKeys([layerCacheKey]);
-            } else {
-                renderApi.cancelProgressiveRender();
-                logRenderChain('ts.frame-cache.hit', {
-                    pageIndex,
-                    useViewportTile: layerUseViewportTile,
-                    cacheKey: layerCacheKey,
-                });
-                if (isPipelineStale() || abortStaleFrameIfNeeded(frameToken, 'ts.frame.stale.before-cache-present', {
-                    pageIndex,
-                    useViewportTile: layerUseViewportTile,
-                    cacheKey: layerCacheKey,
-                })) {
-                    return { aborted: true };
-                }
-                if (deferVisiblePresent) {
-                    pendingPresents.push({
-                        sourceCanvas: cachedFrame,
-                        viewportWidth: layerViewportWidth,
-                        viewportHeight: layerViewportHeight,
-                        useViewportTile: layerUseViewportTile,
-                        viewportLeft: layerViewportLeft,
-                        viewportTop: layerViewportTop,
-                        showDetailOverlay: !!layerPlan.showDetailOverlay,
-                        retainDetailOverlay: !!layerPlan.retainDetailOverlay,
-                    });
-                    logRenderChain('ts.deferred-present.queue-cache', {
-                        pageIndex,
-                        useViewportTile: layerUseViewportTile,
-                        cacheKey: layerCacheKey,
-                    });
-                } else {
-                    stageViewportCanvasFromSource(
-                        refs,
-                        cachedFrame,
-                        layerViewportWidth,
-                        layerViewportHeight,
-                        layerUseViewportTile,
-                        layerViewportLeft,
-                        layerViewportTop,
-                    );
-                    presentViewportCanvas(refs, {
-                        showDetailOverlay: !!layerPlan.showDetailOverlay,
-                        retainDetailOverlay: !!layerPlan.retainDetailOverlay,
-                    });
-                }
-                return {};
-            }
-        }
-
-        const progressiveResult = await renderViewportProgressiveIfNeeded(
-            refs,
-            imageCacheMap as any,
-            layerUseViewportTile,
-            frameToken,
-            !!layerPlan.preferProgressive,
-            path,
-            pageIndex,
-            model,
-            paintPlan,
-            layerPlan.renderZoom,
-            layerViewportLeft,
-            layerViewportTop,
-            layerViewportWidth,
-            layerViewportHeight,
-            bundle.documentRevision,
-            isOverlayRender,
-            isGestureDirectRender,
-        );
-
-        if (progressiveResult?.aborted) {
-            logRenderChain('ts.layer.aborted', {
-                pageIndex,
-                useViewportTile: layerUseViewportTile,
-                cacheKey: layerCacheKey,
-            });
-            return { aborted: true };
-        }
-
-        if (isPipelineStale() || abortStaleFrameIfNeeded(frameToken, 'ts.frame.stale.before-layer-present', {
-            pageIndex,
-            useViewportTile: layerUseViewportTile,
-            cacheKey: layerCacheKey,
-        })) {
-            return { aborted: true };
-        }
-
-        const renderedBuffer = getRenderBufferCanvas(refs, layerUseViewportTile);
-        const cacheStoreResult = renderApi.storeFrameCacheEntry(
-            layerUseViewportTile,
-            layerCacheKey,
-        ) as { evictedKeys?: string[] } | null | undefined;
-        writeViewportFrameCache(layerCacheKey, renderedBuffer);
-        deleteViewportFrameCacheKeys(cacheStoreResult?.evictedKeys ?? []);
-        logRenderChain('ts.layer.rendered', {
-            pageIndex,
-            useViewportTile: layerUseViewportTile,
-            cacheKey: layerCacheKey,
-            evictedKeys: cacheStoreResult?.evictedKeys ?? [],
-        });
-        if (deferVisiblePresent) {
-            pendingPresents.push({
-                sourceCanvas: renderedBuffer,
-                viewportWidth: layerViewportWidth,
-                viewportHeight: layerViewportHeight,
-                useViewportTile: layerUseViewportTile,
-                viewportLeft: layerViewportLeft,
-                viewportTop: layerViewportTop,
-                showDetailOverlay: !!layerPlan.showDetailOverlay,
-                retainDetailOverlay: !!layerPlan.retainDetailOverlay,
-            });
-            logRenderChain('ts.deferred-present.queue-rendered', {
-                pageIndex,
-                useViewportTile: layerUseViewportTile,
-                cacheKey: layerCacheKey,
-            });
-        } else {
-            stageViewportCanvasFromSource(
-                refs,
-                renderedBuffer,
-                layerViewportWidth,
-                layerViewportHeight,
-                layerUseViewportTile,
-                layerViewportLeft,
-                layerViewportTop,
-            );
-            presentViewportCanvas(refs, {
-                showDetailOverlay: !!layerPlan.showDetailOverlay,
-                retainDetailOverlay: !!layerPlan.retainDetailOverlay,
-            });
-        }
-        return {};
-    };
-
     const executionPlan = renderApi.resolveRenderExecutionPlan(
         bundleChanged,
         plan,
@@ -800,8 +566,25 @@ export async function renderVectorPageWithPlan(
         };
     }
 
+    const layerCtx: VectorLayerRenderContext = {
+        refs,
+        imageCacheMap,
+        plan,
+        model,
+        paintPlan,
+        dpr,
+        bundleChanged,
+        documentRevision: bundle.documentRevision,
+        path,
+        pageIndex,
+        frameToken,
+        deferVisiblePresent,
+        pendingPresents,
+        isPipelineStale,
+    };
+
     if (shouldRenderBaseLayer) {
-        const baseLayerResult = await renderLayer(baseLayerPlan!, 0, 0, displayWidth, displayHeight);
+        const baseLayerResult = await renderVectorLayer(layerCtx, baseLayerPlan!, 0, 0, displayWidth, displayHeight);
         if (baseLayerResult.aborted) {
             return {
                 width: model.width,
@@ -812,7 +595,7 @@ export async function renderVectorPageWithPlan(
     }
 
     if (shouldRenderDetailLayer) {
-        const detailLayerResult = await renderLayer(
+        const detailLayerResult = await renderVectorLayer(layerCtx, 
             detailLayerPlan!,
             viewportLeft,
             viewportTop,
@@ -847,6 +630,282 @@ export async function renderVectorPageWithPlan(
         displayHeight,
         pendingPresents,
     };
+}
+
+
+/**
+ * Context captured by the hoisted layer-render pipeline. Everything the layer
+ * dispatch reads from the enclosing render call is passed explicitly so the
+ * pipeline is a module-level function rather than a 233-line closure
+ * (refactor §六 第二批 "拆 renderVectorPageWithPlan").
+ */
+type VectorLayerRenderContext = {
+    refs: VectorHostRefs;
+    imageCacheMap: Map<string, ImageBitmap>;
+    plan: RenderZoomPlan;
+    model: any;
+    paintPlan: any;
+    dpr: number;
+    bundleChanged: boolean;
+    documentRevision: number;
+    path: string;
+    pageIndex: number;
+    frameToken?: number;
+    deferVisiblePresent: boolean;
+    pendingPresents: VectorLayerPresent[];
+    isPipelineStale: () => boolean;
+};
+
+async function renderVectorLayer(
+    ctx: VectorLayerRenderContext,
+    layerPlan: RenderLayerRuntimePlan,
+    layerViewportLeft: number,
+    layerViewportTop: number,
+    layerViewportWidth: number,
+    layerViewportHeight: number,
+): Promise<{ aborted?: boolean }> {
+    const {
+        refs,
+        imageCacheMap,
+        plan,
+        model,
+        paintPlan,
+        dpr,
+        bundleChanged,
+        documentRevision,
+        path,
+        pageIndex,
+        frameToken,
+        deferVisiblePresent,
+        pendingPresents,
+        isPipelineStale,
+    } = ctx;
+
+    const layerUseViewportTile = !!layerPlan.useDetailLayer;
+    const layerCacheKey = layerPlan.cacheKey;
+    const layerRenderZoom = layerPlan.renderZoom;
+    // ADR-0026: the gesture reknock patch renders synchronously on the
+    // main thread. Eligibility is the frame plan's decision (core stays
+    // the authority); this is only the wiring.
+    const isGestureDirectRender = isGestureDirectRenderEligible(plan, layerUseViewportTile);
+
+    if (isPipelineStale() || abortStaleFrameIfNeeded(frameToken, 'ts.frame.stale.before-layer', {
+        pageIndex,
+        useViewportTile: layerUseViewportTile,
+        cacheKey: layerCacheKey,
+    })) {
+        return { aborted: true };
+    }
+
+    logRenderChain('ts.layer.begin', {
+        pageIndex,
+        bundleChanged,
+        useViewportTile: layerUseViewportTile,
+        layerRenderZoom,
+        displayZoom: plan.displayZoom,
+        baseRenderZoom: plan.baseRenderZoom,
+        viewportLeft: layerViewportLeft,
+        viewportTop: layerViewportTop,
+        viewportWidth: layerViewportWidth,
+        viewportHeight: layerViewportHeight,
+        cacheKey: layerCacheKey,
+    });
+
+    if (bundleChanged) {
+        logRenderChain('ts.page-context.init', {
+            pageIndex,
+            modelWidth: model.width,
+            modelHeight: model.height,
+            paintRegionCount: Array.isArray(paintPlan?.regions) ? paintPlan.regions.length : 0,
+            zoom: layerRenderZoom,
+            dpr,
+        });
+        renderApi.initPageContext(
+            JSON.stringify(model),
+            JSON.stringify(paintPlan),
+            layerRenderZoom,
+            dpr,
+            layerViewportLeft,
+            layerViewportTop,
+            layerViewportWidth,
+            layerViewportHeight,
+        );
+    } else {
+        logRenderChain('ts.page-context.viewport', {
+            pageIndex,
+            zoom: layerRenderZoom,
+            dpr,
+            viewportLeft: layerViewportLeft,
+            viewportTop: layerViewportTop,
+            viewportWidth: layerViewportWidth,
+            viewportHeight: layerViewportHeight,
+        });
+        renderApi.updatePageViewport(
+            layerRenderZoom,
+            dpr,
+            layerViewportLeft,
+            layerViewportTop,
+            layerViewportWidth,
+            layerViewportHeight,
+        );
+    }
+
+    // Editor overlay renders must bypass the frame cache because the
+    // cache key does not encode overlay/editor state.  A stale bitmap
+    // from the initial page load would show the un-suppressed original
+    // text instead of the edited replacement.
+    const isOverlayRender =
+        (plan as any).renderReason === 'editorVisibility' ||
+        (plan as any).renderReason === 'documentMutation';
+    // ADR-0026: direct-render frames bypass the READ too — a quantized
+    // band hit would skip a fresh render (reuse = choosing blur). The
+    // WRITE below is kept: settle reuse semantics are unchanged.
+    const cachedFrame = (isOverlayRender || isGestureDirectRender)
+        ? null
+        : readViewportFrameCache(layerCacheKey);
+    if (cachedFrame) {
+        const cacheKnown = renderApi.touchFrameCacheEntry(
+            layerUseViewportTile,
+            layerCacheKey,
+        );
+        if (cacheKnown === false) {
+            logRenderChain('ts.frame-cache.drop-stale', {
+                pageIndex,
+                useViewportTile: layerUseViewportTile,
+                cacheKey: layerCacheKey,
+            });
+            deleteViewportFrameCacheKeys([layerCacheKey]);
+        } else {
+            renderApi.cancelProgressiveRender();
+            logRenderChain('ts.frame-cache.hit', {
+                pageIndex,
+                useViewportTile: layerUseViewportTile,
+                cacheKey: layerCacheKey,
+            });
+            if (isPipelineStale() || abortStaleFrameIfNeeded(frameToken, 'ts.frame.stale.before-cache-present', {
+                pageIndex,
+                useViewportTile: layerUseViewportTile,
+                cacheKey: layerCacheKey,
+            })) {
+                return { aborted: true };
+            }
+            if (deferVisiblePresent) {
+                pendingPresents.push({
+                    sourceCanvas: cachedFrame,
+                    viewportWidth: layerViewportWidth,
+                    viewportHeight: layerViewportHeight,
+                    useViewportTile: layerUseViewportTile,
+                    viewportLeft: layerViewportLeft,
+                    viewportTop: layerViewportTop,
+                    showDetailOverlay: !!layerPlan.showDetailOverlay,
+                    retainDetailOverlay: !!layerPlan.retainDetailOverlay,
+                });
+                logRenderChain('ts.deferred-present.queue-cache', {
+                    pageIndex,
+                    useViewportTile: layerUseViewportTile,
+                    cacheKey: layerCacheKey,
+                });
+            } else {
+                stageViewportCanvasFromSource(
+                    refs,
+                    cachedFrame,
+                    layerViewportWidth,
+                    layerViewportHeight,
+                    layerUseViewportTile,
+                    layerViewportLeft,
+                    layerViewportTop,
+                );
+                presentViewportCanvas(refs, {
+                    showDetailOverlay: !!layerPlan.showDetailOverlay,
+                    retainDetailOverlay: !!layerPlan.retainDetailOverlay,
+                });
+            }
+            return {};
+        }
+    }
+
+    const progressiveResult = await renderViewportProgressiveIfNeeded(
+        refs,
+        imageCacheMap as any,
+        layerUseViewportTile,
+        frameToken,
+        !!layerPlan.preferProgressive,
+        path,
+        pageIndex,
+        model,
+        paintPlan,
+        layerPlan.renderZoom,
+        layerViewportLeft,
+        layerViewportTop,
+        layerViewportWidth,
+        layerViewportHeight,
+        documentRevision,
+        isOverlayRender,
+        isGestureDirectRender,
+    );
+
+    if (progressiveResult?.aborted) {
+        logRenderChain('ts.layer.aborted', {
+            pageIndex,
+            useViewportTile: layerUseViewportTile,
+            cacheKey: layerCacheKey,
+        });
+        return { aborted: true };
+    }
+
+    if (isPipelineStale() || abortStaleFrameIfNeeded(frameToken, 'ts.frame.stale.before-layer-present', {
+        pageIndex,
+        useViewportTile: layerUseViewportTile,
+        cacheKey: layerCacheKey,
+    })) {
+        return { aborted: true };
+    }
+
+    const renderedBuffer = getRenderBufferCanvas(refs, layerUseViewportTile);
+    const cacheStoreResult = renderApi.storeFrameCacheEntry(
+        layerUseViewportTile,
+        layerCacheKey,
+    ) as { evictedKeys?: string[] } | null | undefined;
+    writeViewportFrameCache(layerCacheKey, renderedBuffer);
+    deleteViewportFrameCacheKeys(cacheStoreResult?.evictedKeys ?? []);
+    logRenderChain('ts.layer.rendered', {
+        pageIndex,
+        useViewportTile: layerUseViewportTile,
+        cacheKey: layerCacheKey,
+        evictedKeys: cacheStoreResult?.evictedKeys ?? [],
+    });
+    if (deferVisiblePresent) {
+        pendingPresents.push({
+            sourceCanvas: renderedBuffer,
+            viewportWidth: layerViewportWidth,
+            viewportHeight: layerViewportHeight,
+            useViewportTile: layerUseViewportTile,
+            viewportLeft: layerViewportLeft,
+            viewportTop: layerViewportTop,
+            showDetailOverlay: !!layerPlan.showDetailOverlay,
+            retainDetailOverlay: !!layerPlan.retainDetailOverlay,
+        });
+        logRenderChain('ts.deferred-present.queue-rendered', {
+            pageIndex,
+            useViewportTile: layerUseViewportTile,
+            cacheKey: layerCacheKey,
+        });
+    } else {
+        stageViewportCanvasFromSource(
+            refs,
+            renderedBuffer,
+            layerViewportWidth,
+            layerViewportHeight,
+            layerUseViewportTile,
+            layerViewportLeft,
+            layerViewportTop,
+        );
+        presentViewportCanvas(refs, {
+            showDetailOverlay: !!layerPlan.showDetailOverlay,
+            retainDetailOverlay: !!layerPlan.retainDetailOverlay,
+        });
+    }
+    return {};
 }
 
 async function renderViewportProgressiveIfNeeded(

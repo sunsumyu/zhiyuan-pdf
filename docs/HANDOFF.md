@@ -4,6 +4,33 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-12（第二批结构项）— 拆 renderVectorPageWithPlan（ADR-0035）
+
+- **立项**：立项报告 §二 过长函数/过大模块 / §六 第二批「拆
+  renderVectorPageWithPlan」——最高风险区（缩放渲染管线）的 TS 编排单入口。
+- **取证**：实测函数为 `vector_host.ts:351-850`，四段——前置（wasm/bundle/
+  stale 预中止，351-457）、盒呈现（`resolveCanvasCssBox` +
+  `applyViewportCanvasFrame`，459-505）、**233 行内嵌 `renderLayer` 闭包
+  （507-739）**、尾派发（executionPlan → skip/base/detail，741-849）。闭包
+  捕获 ~15 个外层绑定，**只写 `pendingPresents`（数组 push，无重绑定）**，
+  其余全读 → 可安全提取为模块级函数 + 显式参数对象。
+- **红灯哨兵先行**：`src/__tests__/vector_host_layer_extraction.test.ts` 5 例
+  ——主函数不再含 `const renderLayer = async` 闭包 / 模块级
+  `renderVectorLayer` 存在 / 主函数两次调用它 / 主函数 ≤340 行 / 提取函数保留
+  abort+cache+progressive+present 契约。**实现前 5/5 红 → 实现后 5/5 绿**。
+- **最小实现**：Extract Function 把闭包提为模块级
+  `async function renderVectorLayer(ctx, layerPlan, …)`；Introduce Parameter
+  Object 新增 `type VectorLayerRenderContext` 承载捕获面（`pendingPresents`
+  引用共享、`isPipelineStale` 回调、`bundle.documentRevision` 调用侧求值）。
+  纯移动，唯一文本改写 `bundle.documentRevision` → `documentRevision`。主函数
+  ~500 → **283 行**。**仅改 TS**：wasm 产物哈希不变。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **216**
+  （211+5 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**（本循环
+  `zoom_reknock_cadence.spec.ts` 未复现墙钟假失败）。改 TS → 先 `e2e:build`。
+- **下一循环候选**：§六 第二批仅剩 RENDER_STATE 类型化条目**陈旧**（实已完成
+  commit `18bf147`，复核清理即可）；② pre-warm 已否决（ADR-0027）；① 用户
+  手感复验仍需用户。
+
 ## 会话 2026-10-12（第二批结构项）— backCanvas 盒子单写者（ADR-0034）
 
 - **立项**：立项报告 §一 死门禁违例 #6 / §六 第二批「backCanvas left/top 双写者
