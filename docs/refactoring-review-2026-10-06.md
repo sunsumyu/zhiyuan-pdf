@@ -46,7 +46,13 @@ Function 为模块级 `renderVectorLayer` + Introduce Parameter Object
 644、createPdfViewerRuntime 594；
 ✅ renderViewportProgressiveIfNeeded 18 参（15 个可选位置参数）→ **收敛为
 参数对象**（2026-10-12，ADR-0036）：`ViewportProgressiveRenderParams`，签名单
-`params`、顶部同名解构，函数体逐字节不动。Rust 仅 3 个
+`params`、顶部同名解构，函数体逐字节不动。**余项判定**（2026-10-12 取证）：
+`createTileLayer` 644 与 `createPdfViewerRuntime` 594 均为**闭包工厂 / 组合根**
+——内嵌 ~19 个方法共享 ~16 项可变状态（`createTileLayer`）或大量晚绑定的
+`createXxx({…})` 互引（`createPdfViewerRuntime`）。Extract Function 无密封
+边界（每个内嵌方法读写多项共享状态），强行提取须把整套可变状态穿参传入，
+属**设计变更而非安全重构**，且在最高风险区（tile 呈现路径）。**判定：暂不动**
+（收益/风险比不成立），非「待办」而是「经取证判定不做」。Rust 仅 3 个
 超 300 行：parse_content_stream 603、build_vector_page_model_from_display_list
 379、build_frame_plan_result 312（混 render_reason/gesture/DPR 预算/缓存键
 四职责）。**处置：第二批 Extract Function + Introduce Parameter Object。**

@@ -21,9 +21,10 @@
   （216+4 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。改 TS → 先
   `e2e:build`。
 - **下一循环候选**：§六 第二批**全部兑现**（RENDER_STATE 类型化条目已复核确认
-  完成并清理「陈旧」标注）；§二 余项 createTileLayer 644 /
-  createPdfViewerRuntime 594（过大函数）；② pre-warm 已否决（ADR-0027）；
-  ① 用户手感复验仍需用户。
+  完成并清理「陈旧」标注）；§二 过长函数余项 `createTileLayer` 644 /
+  `createPdfViewerRuntime` 594 **经取证判定不做**（闭包工厂/组合根，无密封
+  提取边界，属设计变更非安全重构——见复核 §二 判定注记）；② pre-warm 已否决
+  （ADR-0027）；① 用户手感复验仍需用户。
 
 ## 会话 2026-10-12（第二批结构项）— 拆 renderVectorPageWithPlan（ADR-0035）
 
