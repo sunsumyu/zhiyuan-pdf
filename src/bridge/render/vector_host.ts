@@ -824,25 +824,25 @@ async function renderVectorLayer(
         }
     }
 
-    const progressiveResult = await renderViewportProgressiveIfNeeded(
+    const progressiveResult = await renderViewportProgressiveIfNeeded({
         refs,
-        imageCacheMap as any,
-        layerUseViewportTile,
+        imageCacheMap: imageCacheMap as any,
+        useViewportTile: layerUseViewportTile,
         frameToken,
-        !!layerPlan.preferProgressive,
+        preferProgressiveLayer: !!layerPlan.preferProgressive,
         path,
         pageIndex,
         model,
         paintPlan,
-        layerPlan.renderZoom,
-        layerViewportLeft,
-        layerViewportTop,
-        layerViewportWidth,
-        layerViewportHeight,
-        documentRevision,
+        zoom: layerPlan.renderZoom,
+        viewportLeft: layerViewportLeft,
+        viewportTop: layerViewportTop,
+        viewportWidth: layerViewportWidth,
+        viewportHeight: layerViewportHeight,
+        revision: documentRevision,
         isOverlayRender,
         isGestureDirectRender,
-    );
+    });
 
     if (progressiveResult?.aborted) {
         logRenderChain('ts.layer.aborted', {
@@ -908,25 +908,55 @@ async function renderVectorLayer(
     return {};
 }
 
+/**
+ * Parameters for the progressive / gesture-direct viewport render entry.
+ * Introduced (refactor §二 "Introduce Parameter Object") to replace a 17-arg
+ * positional list — a long optional-positional signature silently shifts every
+ * later argument when one is added or removed. Mirrors the `TileRegionRenderParams`
+ * idiom below.
+ */
+export type ViewportProgressiveRenderParams = {
+    refs: VectorHostRefs;
+    imageCacheMap: Map<string, ImageBitmap>;
+    useViewportTile: boolean;
+    frameToken?: number;
+    preferProgressiveLayer?: boolean;
+    path?: string;
+    pageIndex?: number;
+    model?: any;
+    paintPlan?: any;
+    zoom?: number;
+    viewportLeft?: number;
+    viewportTop?: number;
+    viewportWidth?: number;
+    viewportHeight?: number;
+    revision?: number;
+    isOverlayRender?: boolean;
+    isGestureDirectRender?: boolean;
+};
+
 async function renderViewportProgressiveIfNeeded(
-    refs: VectorHostRefs,
-    imageCacheMap: Map<string, ImageBitmap>,
-    useViewportTile: boolean,
-    frameToken?: number,
-    preferProgressiveLayer?: boolean,
-    path?: string,
-    pageIndex?: number,
-    model?: any,
-    paintPlan?: any,
-    zoom?: number,
-    viewportLeft?: number,
-    viewportTop?: number,
-    viewportWidth?: number,
-    viewportHeight?: number,
-    revision?: number,
-    isOverlayRender?: boolean,
-    isGestureDirectRender?: boolean,
+    params: ViewportProgressiveRenderParams,
 ): Promise<{ aborted?: boolean } | null> {
+    const {
+        refs,
+        imageCacheMap,
+        useViewportTile,
+        frameToken,
+        preferProgressiveLayer,
+        path,
+        pageIndex,
+        model,
+        paintPlan,
+        zoom,
+        viewportLeft,
+        viewportTop,
+        viewportWidth,
+        viewportHeight,
+        revision,
+        isOverlayRender,
+        isGestureDirectRender,
+    } = params;
     const isProgressivePipelineStale = (): boolean => {
         if (path === undefined || pageIndex === undefined) return false;
         const currentPage = readCurrentPage();

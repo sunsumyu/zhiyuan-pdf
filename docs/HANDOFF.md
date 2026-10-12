@@ -4,6 +4,27 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-12（第二批结构项）— renderViewportProgressiveIfNeeded 参数对象（ADR-0036）
+
+- **立项**：立项报告 §二 过长函数/过大模块「renderViewportProgressiveIfNeeded
+  18 参（15 个可选位置参数）……处置：Introduce Parameter Object」。
+- **取证**：实测 17 位置参、14 可选；唯一调用点在 `renderVectorLayer` 内按位
+  传 17 裸实参。本文件已有 `TileRegionRenderParams` 对象参数惯例可对齐。
+- **红灯哨兵先行**：`src/__tests__/viewport_progressive_params_object.test.ts`
+  4 例——参数列表仅 1 项且为 `params:` / `ViewportProgressiveRenderParams` 类型
+  存在 / 调用点传对象字面量且无旧位置形式 / abort+worker+policy+blit 契约保留。
+  **实现前 3/4 红 → 实现后 4/4 绿**。
+- **最小实现**：新增 `export type ViewportProgressiveRenderParams`；签名收敛为
+  单 `params` 参数、顶部按同名解构（函数体逐字节不动）；调用点改对象字面量。
+  **仅改 TS**：wasm 产物哈希不变。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **220**
+  （216+4 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。改 TS → 先
+  `e2e:build`。
+- **下一循环候选**：§六 第二批仅剩 RENDER_STATE 类型化条目**陈旧**（实已完成
+  commit `18bf147`，复核清理即可）；§二 余项 createTileLayer 644 /
+  createPdfViewerRuntime 594（过大函数）；② pre-warm 已否决（ADR-0027）；
+  ① 用户手感复验仍需用户。
+
 ## 会话 2026-10-12（第二批结构项）— 拆 renderVectorPageWithPlan（ADR-0035）
 
 - **立项**：立项报告 §二 过长函数/过大模块 / §六 第二批「拆

@@ -44,7 +44,9 @@ TS：✅ renderVectorPageWithPlan 508 行（vector_host.ts:338-845，含 233 行
 Function 为模块级 `renderVectorLayer` + Introduce Parameter Object
 （`VectorLayerRenderContext`），主函数降至 283 行；其余未动——createTileLayer
 644、createPdfViewerRuntime 594；
-renderViewportProgressiveIfNeeded 18 参（15 个可选位置参数）。Rust 仅 3 个
+✅ renderViewportProgressiveIfNeeded 18 参（15 个可选位置参数）→ **收敛为
+参数对象**（2026-10-12，ADR-0036）：`ViewportProgressiveRenderParams`，签名单
+`params`、顶部同名解构，函数体逐字节不动。Rust 仅 3 个
 超 300 行：parse_content_stream 603、build_vector_page_model_from_display_list
 379、build_frame_plan_result 312（混 render_reason/gesture/DPR 预算/缓存键
 四职责）。**处置：第二批 Extract Function + Introduce Parameter Object。**
@@ -151,7 +153,9 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   哨兵固化（2026-10-12，ADR-0034）；✅ 拆 renderVectorPageWithPlan——233 行
   `renderLayer` 闭包 Extract Function 为模块级 `renderVectorLayer` +
   `VectorLayerRenderContext` 参数对象，主函数 508→283 行，哨兵固化（2026-10-12，
-  ADR-0035）；⏳
+  ADR-0035）；✅ renderViewportProgressiveIfNeeded 位置参收敛为
+  `ViewportProgressiveRenderParams` 参数对象，哨兵固化（2026-10-12，ADR-0036）；
+  ⏳
   RENDER_STATE<serde_json::Value> 类型化（**实已完成**：commit `18bf147`，
   `RENDER_STATE: RefCell<HostRenderState<FramePlanResult>>`，本条系陈旧，待复核
   时清理）。
