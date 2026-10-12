@@ -72,6 +72,13 @@ canvas/renderer.rs 的孤儿 trait impl 与 3 个私有 helper、TS 的
 renderVectorPage / resetMainCanvasTransformOwner / hasVectorPageBundle /
 isPageBundleCached / tileFacade.isReady / renderApi.renderPage /
 stepProgressiveRender（onscreen）、verify_editor_bugs 生产导入。
+**已清退**（2026-10-12，ADR-0038）：onscreen 渐进渲染面的 **Rust 侧** 整条
+清退——`renderPage` / `stepProgressiveRender` wasm 导出 +
+`renderFacadeRenderPage` / `renderFacadeStepProgressive` 包装 +
+`progressive_workflow` 的 onscreen 实现 + `CanvasRenderer::new_hijacked`
+（孤儿构造器）。第一批（fc03940）只删了 TS 适配器半边；哨兵
+`src/__tests__/onscreen_progressive_retirement.test.ts` 固化，offscreen +
+lifecycle 面全保留（§五 #3）。
 **仍存活**：约 17 个纯 re-export shim（`dom_projection`/`style_mapper`/
 `render::tile_cache` 等，约 60 调用点）——清退前需先补「旧路径无调用方」哨兵。
 **已清退**（2026-10-11，ADR-0033）：18 个 UI 侧纯再导出 shim 文件全部删除
@@ -138,7 +145,12 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
    点（现位于提取后的 `renderVectorLayer` 内）改调 canonical
    `presentViewportCanvasFromSource`，哨兵固化。
 3. **stepProgressiveRenderOffscreen 在 vector_worker.ts:111 在用**：只能删
-   onscreen 版。
+   onscreen 版。**已清退**（2026-10-12，ADR-0038）：第一批（fc03940）只删了
+   TS 适配器半边，Rust 侧 onscreen 面（`renderPage` / `stepProgressiveRender`
+   wasm 导出 + `renderFacadeRenderPage` / `renderFacadeStepProgressive` 包装 +
+   `progressive_workflow` 的 onscreen 实现 + `CanvasRenderer::new_hijacked`）
+   整条清退，哨兵 `src/__tests__/onscreen_progressive_retirement.test.ts` 固化；
+   offscreen + lifecycle 面全保留。
 
 4. **msedgedriver 非零引用（2026-10-07 治理项更正）**：初判
    「tools/msedgedriver/ 零引用」——实际 `wdio.conf.ts` 硬依赖它
@@ -165,6 +177,10 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   `ViewportProgressiveRenderParams` 参数对象，哨兵固化（2026-10-12，ADR-0036）；
   ✅ 清退 `stageViewportCanvasFromSource` 纯转发别名——2 处调用点改调 canonical
   `presentViewportCanvasFromSource`，哨兵固化（2026-10-12，ADR-0037）；
+  ✅ 清退 onscreen 渐进渲染面的 Rust 侧——第一批只删了 TS 适配器半边，
+  `renderPage` / `stepProgressiveRender` wasm 导出 + facade 包装 +
+  `progressive_workflow` 实现 + `new_hijacked` 孤儿构造器整条删除，哨兵固化
+  （2026-10-12，ADR-0038）；
   ✅ RENDER_STATE<serde_json::Value> 类型化——`RENDER_STATE:
   RefCell<HostRenderState<FramePlanResult>>`，消灭热路径 JSON 中转（实已完成：
   commit `18bf147`；本条目 2026-10-12 复核确认，清理「陈旧」标注）。

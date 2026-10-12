@@ -29,32 +29,6 @@ impl CanvasRenderer {
         })
     }
 
-    /// Hijack an existing page canvas for direct drawing.
-    pub fn new_hijacked(target_id: &str) -> Option<Self> {
-        let window = web_sys::window()?;
-        let document = window.document()?;
-        let canvas = document
-            .get_element_by_id(target_id)?
-            .dyn_into::<HtmlCanvasElement>()
-            .ok()?;
-
-        let ctx = canvas
-            .get_context("2d")
-            .ok()?
-            .and_then(|c| c.dyn_into::<web_sys::CanvasRenderingContext2d>().ok())?;
-
-        let dpr = window.device_pixel_ratio() as f32;
-
-        Some(Self {
-            ctx,
-            canvas,
-            dpr,
-            canvas_height: std::cell::Cell::new(0.0),
-            is_hijacked: true,
-            transparent_surface: false,
-        })
-    }
-
     /// Create an offscreen renderer from a canvas JS handle.
     pub fn new_offscreen(canvas_js: wasm_bindgen::JsValue, dpr: f32) -> Option<Self> {
         let canvas: HtmlCanvasElement = canvas_js.unchecked_into();

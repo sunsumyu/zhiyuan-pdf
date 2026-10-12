@@ -1,8 +1,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Render facade — frozen v1 wasm API surface for the progressive render pipeline.
 //
-// Note: existing `wasm_api/viewer.rs` exposes raw render entrypoints under
-// `start_progressive_render` / `step_progressive_render` / etc. This file
+// Note: the raw render entrypoints live in `render::free_api` (free functions)
+// and `render::progressive_workflow` (offscreen / lifecycle). This file
 // re-exports them under canonical `renderFacade*` js_names so the frontend has
 // a single, stable namespace for render operations.
 //
@@ -18,9 +18,7 @@ use crate::present::present_store::{
     touch_frame_cache_entry,
 };
 use crate::render::commit::commit_render_result;
-use crate::render::progressive_workflow::{
-    cancel_progressive_render, render_page, start_progressive_render, step_progressive_render,
-};
+use crate::render::progressive_workflow::{cancel_progressive_render, start_progressive_render};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -44,30 +42,9 @@ pub fn facade_start_progressive() -> JsValue {
     to_value(&start_progressive_render()).unwrap_or(JsValue::NULL)
 }
 
-#[wasm_bindgen(js_name = "renderFacadeStepProgressive")]
-pub fn facade_step_progressive(
-    canvas_id: String,
-    image_cache: JsValue,
-    budget_ms: f64,
-    max_items: u32,
-) -> JsValue {
-    to_value(&step_progressive_render(
-        canvas_id,
-        image_cache,
-        budget_ms,
-        max_items,
-    ))
-    .unwrap_or(JsValue::NULL)
-}
-
 #[wasm_bindgen(js_name = "renderFacadeCancelProgressive")]
 pub fn facade_cancel_progressive() {
     cancel_progressive_render();
-}
-
-#[wasm_bindgen(js_name = "renderFacadeRenderPage")]
-pub fn facade_render_page(canvas_id: String, image_cache: JsValue) {
-    render_page(canvas_id, image_cache);
 }
 
 // ─── Stable — frame commit / settle ──────────────────────────────────────────

@@ -4,6 +4,30 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-12（第二批结构项）— 清退 onscreen 渐进渲染面（ADR-0038）
+
+- **立项**：复核 §二 死代码 + §五 审查误报更正 #3「stepProgressiveRenderOffscreen
+  在 vector_worker.ts:111 在用：**只能删 onscreen 版**」。
+- **取证**：第一批（fc03940）只删了 TS 适配器半边（`renderApi.renderPage` /
+  `renderApi.stepProgressiveRender`），Rust 侧 onscreen 面全部裸奔——全仓库
+  （`src/`+`tests/`+`src-tauri/`+`index.html`）grep 零调用方。onscreen 路径
+  （按 DOM id 劫持页面 canvas 直绘）已被 worker 的 offscreen 路径完全取代。
+- **红灯哨兵先行**：`src/__tests__/onscreen_progressive_retirement.test.ts`
+  4 例——onscreen 导出不存在 / onscreen facade 包装不存在 / `new_hijacked`
+  不存在 / LIVE offscreen + lifecycle 面存活。**实现前 3/4 红 → 实现后 4/4 绿**。
+- **最小实现**：删 `free_api.rs` 的 `renderPage` / `stepProgressiveRender` 导出
+  与 2 个 `inner_*` 导入；删 `wasm_facade.rs` 的 `renderFacadeRenderPage` /
+  `renderFacadeStepProgressive` 包装；删 `progressive_workflow.rs` 的 onscreen
+  `render_page` / `step_progressive_render`；删 `canvas/surface.rs` 的孤儿
+  `CanvasRenderer::new_hijacked`。offscreen + lifecycle 面全保留。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **227**
+  （223+4 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。**改 Rust → 先
+  `npm run wasm:pdf-viewer-ui && npm run e2e:build` 再跑 E2E**；生成绑定
+  `pkg/pdf_viewer_ui.d.ts` 已无 `renderPage` / `stepProgressiveRender` /
+  `renderFacade*` 三名字。
+- **下一循环候选**：复核 §一~§六 已全部兑现或经取证判定不做（见 §二 判定注记）；
+  ② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-12（第二批结构项）— 清退 stageViewportCanvasFromSource 别名（ADR-0037）
 
 - **立项**：复核 §五 审查误报更正 #2「stageViewportCanvasFromSource 是纯转发

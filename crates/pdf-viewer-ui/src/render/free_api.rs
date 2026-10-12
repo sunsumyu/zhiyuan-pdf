@@ -30,10 +30,9 @@ use pdf_viewer_core::render::layer::{
     resolve_render_execution_plan as inner_resolve_render_execution_plan,
 };
 use crate::render::progressive_workflow::{
-    cancel_progressive_render as inner_cancel_progressive_render, render_page as inner_render_page,
+    cancel_progressive_render as inner_cancel_progressive_render,
     render_page_offscreen as inner_render_page_offscreen,
     start_progressive_render as inner_start_progressive_render,
-    step_progressive_render as inner_step_progressive_render,
     step_progressive_render_offscreen as inner_step_progressive_render_offscreen,
 };
 use crate::render::workflow::RenderFrameEnvelope;
@@ -266,11 +265,12 @@ pub fn update_page_viewport(
 }
 
 // ─── Canvas rendering ───────────────────────────────────────────────────────
-
-#[wasm_bindgen(js_name = "renderPage")]
-pub fn render_page(canvas_id: String, image_cache: JsValue) {
-    inner_render_page(canvas_id, image_cache);
-}
+//
+// The onscreen variants (`renderPage` / `stepProgressiveRender`, drawing into a
+// page canvas hijacked by DOM id) are retired (refactor §二 死代码 / §五 #3):
+// their TS adapter callers were removed in the debt-cleanup 第一批 (fc03940)
+// and the offscreen path the worker uses fully supersedes them. Only the
+// offscreen + lifecycle exports remain.
 
 #[wasm_bindgen(js_name = "renderPageOffscreen")]
 pub fn render_page_offscreen(canvas_js: JsValue, image_cache: JsValue, dpr: f32) {
@@ -280,22 +280,6 @@ pub fn render_page_offscreen(canvas_js: JsValue, image_cache: JsValue, dpr: f32)
 #[wasm_bindgen(js_name = "startProgressiveRender")]
 pub fn start_progressive_render() -> JsValue {
     to_value(&inner_start_progressive_render()).unwrap_or(JsValue::NULL)
-}
-
-#[wasm_bindgen(js_name = "stepProgressiveRender")]
-pub fn step_progressive_render(
-    canvas_id: String,
-    image_cache: JsValue,
-    budget_ms: f64,
-    max_items: u32,
-) -> JsValue {
-    to_value(&inner_step_progressive_render(
-        canvas_id,
-        image_cache,
-        budget_ms,
-        max_items,
-    ))
-    .unwrap_or(JsValue::NULL)
 }
 
 #[wasm_bindgen(js_name = "stepProgressiveRenderOffscreen")]
