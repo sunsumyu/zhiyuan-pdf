@@ -21,7 +21,7 @@
 | 3 | `src/bridge/render/vector_page_bundle.ts:323` | bundle 加载 stale 中止无条件 console.log | ✅ 同上 |
 | 4 | `src/main.ts:8` | dev 探针 verify_editor_bugs 无条件打进生产 bundle | ✅ 改 import.meta.env.DEV 条件动态导入，实测生产 bundle 不含 |
 | 5 | `tile_layer.ts:302/708`、`zoom_controller.ts:110` | getBoundingClientRect 旁路 ViewportGeometry（热路径 4 处） | ✅ Owner 扩 `readViewportRect()` / `readPageViewportOffset()`（2026-10-07，ADR-0014 修订注记），3 处改走 owner；契约补源扫描 |
-| 6 | `vector_canvas_host.ts:118-119` | backCanvas left/top 与 DetailOverlayOwner 双写者（ADR-0024 批准的时序契约） | ⏳ 呈现公式收拢时合一（第二批） |
+| 6 | `vector_canvas_host.ts:118-119` | backCanvas left/top 与 DetailOverlayOwner 双写者（ADR-0024 批准的时序契约） | ✅ 已合一（2026-10-12，ADR-0034）：presenter 的 detail 盒写 gated 于 `!useViewportTile`（只写主 canvas）+ 删 `applyViewportCanvasFrame` 死分支的 backCanvas raw 写；DetailOverlayOwner 成唯一写者，哨兵固化 |
 
 ## 二、主要坏味道（按书中目录）
 
@@ -143,9 +143,12 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
 
 - **第一批（本分支已落地）**：热路径违例清除 + 契约补盲 + 死代码清退 + 根
   目录卫生 + 宪法数字修正。
-- **第二批（结构）**：✅ 呈现公式收拢 present_math（2026-10-06）；⏳ 拆
-  renderVectorPageWithPlan；⏳ RENDER_STATE<serde_json::Value> 类型化；
-  backCanvas left/top 双写者合一（present_math 已铺路，涉及时序契约单独循环）。
+- **第二批（结构）**：✅ 呈现公式收拢 present_math（2026-10-06）；✅ backCanvas
+  left/top 双写者合一——presenter 的 detail 盒写让位 DetailOverlayOwner 单写者，
+  哨兵固化（2026-10-12，ADR-0034）；⏳ 拆 renderVectorPageWithPlan；⏳
+  RENDER_STATE<serde_json::Value> 类型化（**实已完成**：commit `18bf147`，
+  `RENDER_STATE: RefCell<HostRenderState<FramePlanResult>>`，本条系陈旧，待复核
+  时清理）。
 - **第三批（抽象补全）**：✅ ViewportGeometry 补 `readViewportRect()` /
   `readPageViewportOffset()`（2026-10-07，消 §一.5 的 4 处热路径旁路）；
   ✅ deprecated 双 API 面清退——9 旧 `get*` 导出 + 9 处 `#[allow(deprecated)]`

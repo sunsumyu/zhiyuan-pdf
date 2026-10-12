@@ -4,6 +4,43 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-12（第二批结构项）— backCanvas 盒子单写者（ADR-0034）
+
+- **立项**：立项报告 §一 死门禁违例 #6 / §六 第二批「backCanvas left/top 双写者
+  合一」——**最后一条未处置的死门禁 #2 违例**。
+- **取证**：backCanvas 盒写者三处——presenter `presentViewportCanvasFromSource`
+  的 `applyCanvasCssBox(presentCanvas,…)`（`presentCanvas = useViewportTile ?
+  backCanvas : mainCanvas`）、presenter `applyViewportCanvasFrame` 的
+  `applyCanvasCssBox(refs.backCanvas,…)`（`!deferVisibleFrame` 分支）、
+  DetailOverlayOwner。ADR-0024 §2 当时把「raw box→presenter / 视觉映射→owner」
+  切开——两者都写 left/top，正是单写者铁律要禁的双写；§4 自陈隐患
+  「presenter raw box → owner 覆盖……若将来又写 raw box 会复现冻结」。关键事实：
+  owner 的 `present(rect, zoom, visual)` 在**同一 JS turn 写完整盒子**（base
+  width/height + 视觉 left/top/transform），故 presenter 的 detail 盒写必被覆盖
+  = 冗余第二写者。`deferVisiblePresent` 是 `vector_host.ts:408` 硬编码 `true`，
+  故 `applyViewportCanvasFrame` 的 `!deferVisibleFrame` 分支是死代码。
+- **红灯哨兵先行**：`src/__tests__/detail_overlay_single_writer.test.ts` 4 例
+  ——presenter 不写 backCanvas 盒 / `presentViewportCanvasFromSource` 只对主
+  canvas 写盒（恰好一处且 gated）/ `applyViewportCanvasFrame` 不写 backCanvas
+  盒 / owner 仍是 left/top/transform 写者。**stash 实现验证先红 3/4 → 实现后 4/4
+  绿**。同步修订 `zoom_anti_flash.test.ts` 钉旧双写结构的断言。
+- **最小实现**：`presentViewportCanvasFromSource` 盒写 gated 于
+  `!useViewportTile`（只写主 canvas）；删 `applyViewportCanvasFrame` 死分支的
+  backCanvas raw 写（加注释防常量翻转复活双写）。owner 同 turn 写全盒 →
+  零可见像素变化。**仅改 TS**：wasm 产物哈希不变，TS bundle 哈希变化
+  （`index-DvAlMJnR.js`）为预期。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **211**
+  （207+4 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**（首轮
+  `zoom_reknock_cadence.spec.ts` 墙钟负载假失败，单跑 settleLatency=621ms ≤650
+  通过，属并发 4-worker 偶发）。改 Rust → 先 wasm:pdf-viewer-ui + e2e:build；
+  本循环无 Rust 变更，`zoom_wasm_binary.test.ts` mtime 哨兵报红属墙钟假阳性，
+  重建即消。
+- **死门禁 #2 违例清零**：backCanvas 回归单写者，AGENTS.md 死门禁 2 不再有
+  「批准的例外」。
+- **下一循环候选**：§六 第二批余项——拆 `renderVectorPageWithPlan`（508 行，含
+  233 行内嵌闭包）；RENDER_STATE 类型化条目陈旧（实已完成 commit `18bf147`，
+  复核清理即可）；② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-11（第三批抽象项）— 纯 re-export shim 清退 + E2E 端口漂移修复（ADR-0033）
 
 - **立项**：立项报告 §二 死代码 / §六 第三批「其余 shim/别名清退（先补哨兵）」。

@@ -143,12 +143,15 @@ describe('zoom Rust RAF loop architecture', () => {
     expect(fnMatch).not.toBeNull();
     const fn = fnMatch![0];
 
-    const guardedBox = /if \(!deferVisibleFrame\) \{[\s\S]*?applyCanvasCssBox\(refs\.mainCanvas[\s\S]*?applyCanvasCssBox\(refs\.backCanvas[\s\S]*?\n    \}/.test(fn);
+    // The visible-canvas re-box is gated on !deferVisibleFrame. ADR-0034: the
+    // back canvas box is NOT written here any more (DetailOverlayOwner is its
+    // single writer) — only the main canvas.
+    const guardedBox = /if \(!deferVisibleFrame\) \{[\s\S]*?applyCanvasCssBox\(refs\.mainCanvas[\s\S]*?\n    \}/.test(fn);
     expect(guardedBox).toBe(true);
 
     const outside = fn.replace(/if \(!deferVisibleFrame\) \{[\s\S]*?\n    \}/, '');
     expect(/applyCanvasCssBox\(refs\.mainCanvas/.test(outside)).toBe(false);
-    expect(/applyCanvasCssBox\(refs\.backCanvas/.test(outside)).toBe(false);
+    expect(/applyCanvasCssBox\(refs\.backCanvas/.test(fn)).toBe(false);
 
     expect(/ensureCanvasBitmap\(refs\.mainStageCanvas/.test(fn)).toBe(true);
   });

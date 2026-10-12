@@ -272,7 +272,10 @@ export function applyViewportCanvasFrame(
     // at present time.
     if (!deferVisibleFrame) {
         applyCanvasCssBox(refs.mainCanvas, 0, 0, frame.domBoxWidth, frame.domBoxHeight);
-        applyCanvasCssBox(refs.backCanvas, frame.viewportLeft, frame.viewportTop, frame.viewportWidth, frame.viewportHeight);
+        // ADR-0034 (death gate 2): the detail surface's box is NOT written here
+        // — DetailOverlayOwner (ADR-0024) is its single writer. This branch is
+        // dead anyway (deferVisiblePresent ≡ true); the write is removed so the
+        // double-writer cannot be resurrected by flipping that constant.
         // Atomic transform handoff (ADR-0010): the main canvas box is now
         // page × displayZoom (presentViewportCanvasFromSource re-boxes it to
         // the layer's display-space viewport in the same turn), so the owner
@@ -381,7 +384,14 @@ export function presentViewportCanvasFromSource(
     });
     const presentCanvas = getPresentCanvas(refs, useViewportTile);
     ensureCanvasBitmap(presentCanvas, sourceCanvas.width, sourceCanvas.height);
-    applyCanvasCssBox(presentCanvas, viewportLeft, viewportTop, viewportWidth, viewportHeight);
+    // ADR-0034 (death gate 2, single writer): the detail surface's box belongs
+    // to DetailOverlayOwner (ADR-0024), which the commit path invokes in this
+    // same JS turn — it writes the full box (base width/height + visual
+    // left/top/transform). Installing a raw base-space box here would be a
+    // SECOND writer of backCanvas left/top. Only the main canvas box is set here.
+    if (!useViewportTile) {
+        applyCanvasCssBox(presentCanvas, viewportLeft, viewportTop, viewportWidth, viewportHeight);
+    }
 
     const ctx = presentCanvas.getContext('2d', { alpha: false });
     if (ctx) {
