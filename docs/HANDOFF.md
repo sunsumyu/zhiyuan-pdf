@@ -4,6 +4,30 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-13（第二批结构项）— 收敛 resolveFramePlan/takeFramePlan 包装体（ADR-0040）
+
+- **立项**：复核 §二 重复代码「其他」「Rust resolveFramePlan/takeFramePlan 函数体
+  逐字相同」。
+- **取证**：`free_api.rs` 两导出体逐字节相同（纯 `build_frame_plan_result` 包装，
+  名字里的 resolve/take 不反映实现差异）。**两个导出必须保留**：TS
+  `frame_plan.ts:217/227` 分别调用，`pkg/*.d.ts` 已冻结两个 js_name。
+- **红灯哨兵先行**：`src/__tests__/frame_plan_wrapper_dedup.test.ts` 4 例——共享
+  helper 存在 / 两导出存活 / 重复体只出现一次 / 两导出都委托 helper。**实现前
+  3/4 红 → 实现后 4/4 绿**。
+- **最小实现**：新增私有 `fn frame_plan_response(request_js)`；两导出各转发；
+  js_name 不变，TS 零改动。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **235**
+  （231+4 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。改 Rust → 先
+  `wasm:pdf-viewer-ui && e2e:build`。
+- **E2E 波动判读**（§6）：首轮全量 1 例假失败——`zoom_reknock_cadence.spec.ts`
+  墙钟断言（批量轮 `settleLatency`、单跑轮 `tailEaseMedianRate`，**非同一断言**）；
+  单独重跑 2 次均过（20.0/19.2 /s；439.5/587.6ms），复跑全量 19/19。判为负载
+  抖动假失败。
+- **同批判定不做**：render_flow.ts stale-guard ×5 块（日志 label/条件/控制流各异，
+  盲区宿主，提取属设计变更）——见复核 §二 注记。
+- **下一循环候选**：复核 §一~§六 已全部兑现或经取证判定不做；② pre-warm 已否决
+  （ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-13（第二批结构项）— 清退残余纯 re-export shim（ADR-0039）
 
 - **立项**：复核 §二 死代码收尾条目「仍存活：约 17 个纯 re-export shim……清退前

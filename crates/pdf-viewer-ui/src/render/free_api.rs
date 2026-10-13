@@ -59,17 +59,24 @@ pub fn resolve_canvas_css_box(request_js: JsValue) -> JsValue {
 }
 
 // ─── Frame plan ─────────────────────────────────────────────────────────────
+//
+// `resolveFramePlan` / `takeFramePlan` are two live wasm exports (the TS adapter
+// `frame_plan.ts` calls both) whose bodies are byte-identical — a pure
+// `build_frame_plan_result` wrapper. The shared body lives here once.
 
-#[wasm_bindgen(js_name = "resolveFramePlan")]
-pub fn resolve_frame_plan(request_js: JsValue) -> JsValue {
+fn frame_plan_response(request_js: JsValue) -> JsValue {
     let request: FramePlanRequest = from_value(request_js).unwrap_or_default();
     to_value(&build_frame_plan_result(&request)).unwrap_or(JsValue::NULL)
 }
 
+#[wasm_bindgen(js_name = "resolveFramePlan")]
+pub fn resolve_frame_plan(request_js: JsValue) -> JsValue {
+    frame_plan_response(request_js)
+}
+
 #[wasm_bindgen(js_name = "takeFramePlan")]
 pub fn take_frame_plan(request_js: JsValue) -> JsValue {
-    let request: FramePlanRequest = from_value(request_js).unwrap_or_default();
-    to_value(&build_frame_plan_result(&request)).unwrap_or(JsValue::NULL)
+    frame_plan_response(request_js)
 }
 
 // ─── Schedule / commit / settle ─────────────────────────────────────────────

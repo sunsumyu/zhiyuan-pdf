@@ -35,8 +35,15 @@ ADR-0009/0010/0024 声称三表面「共享同一呈现公式」，实测**共�
 （presentScale / visualOffset / visualTransform / createMemoizedStyle），4 处
 全部改走共享模块，契约 `present_math.test.ts` 钉住不变量；Owner 契约测试
 零改动全过 = 行为逐字节保持。
-其他：render_flow.ts stale-guard 三行块 ×5；Rust resolveFramePlan/
-takeFramePlan 函数体逐字相同。
+其他：✅ Rust resolveFramePlan/takeFramePlan 函数体逐字相同 → **收敛**（2026-10-13，
+ADR-0040）：私有 helper `frame_plan_response` 承载唯一包装体，两个 wasm 导出
+（js_name 冻结、TS `frame_plan.ts` 两处调用）委托之，哨兵
+`src/__tests__/frame_plan_wrapper_dedup.test.ts` 固化。
+render_flow.ts stale-guard 块 ×5 **经取证判定不提取**（2026-10-13）：5 处
+`logRenderFlow('stale.*')` 块的日志 label、staleness 条件
+（`!isRenderFrameCurrent` / `!isPageProgress`）、控制流（`return` vs
+`continue`）各不相同，且 `render_flow.ts` 属 §三「盲区宿主」，提取会把逐处
+不同的守卫意图藏进带参数的 helper，属**设计变更而非安全重构**——判定不做。
 
 ### 过长函数 / 过大模块
 TS：✅ renderVectorPageWithPlan 508 行（vector_host.ts:338-845，含 233 行内嵌
