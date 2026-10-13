@@ -4,6 +4,23 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-13（第二批结构项）— 清理零引用根目录残留（ADR-0041）
+
+- **立项**：复核 §四 文档与仓库卫生「跟踪残留：icon.jpg / test.pdf / ocr*.ps1
+  零引用」。
+- **取证**：四文件均 git tracked 且全仓库零引用。`icon.jpg` 非 Tauri 图标
+  （图标在 `src-tauri/icons/*`）；`test.pdf` 非 E2E fixture（fixture 在
+  `tests/e2e/fixtures/`）；`ocr*.ps1` 是 `5f679b1` 一次性取证脚本
+  （OCR `C:\temp\frames\frame_*.png`）。
+- **红灯哨兵先行**：`src/__tests__/root_residue_cleanup.test.ts`（1 例）——
+  四文件不存在。**实现前 1/1 红 → 实现后 1/1 绿**。
+- **最小实现**：`git rm icon.jpg test.pdf ocr.ps1 ocr2.ps1`。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **236**
+  （235+1 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。未改 Rust/TS 源码 →
+  wasm 产物哈希不变（`-CFIZtD6r`）。
+- **下一循环候选**：复核 §一~§六 已全部兑现或经取证判定不做；② pre-warm 已否决
+  （ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-13（第二批结构项）— 收敛 resolveFramePlan/takeFramePlan 包装体（ADR-0040）
 
 - **立项**：复核 §二 重复代码「其他」「Rust resolveFramePlan/takeFramePlan 函数体

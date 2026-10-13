@@ -137,8 +137,10 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   AGENTS.md 指向被 guide/README 宣布取代的 development-guide.md；根 CONTEXT.md
   与 docs/CONTEXT.md 双词汇表。
 - 数字漂移：宪法 271 → 实际 274；HANDOFF「22 spec」→ 实际 31。
-- 跟踪残留：tools/msedgedriver/ 80MB（含 .bak147）；icon.jpg / test.pdf /
-  ocr*.ps1 零引用。
+- 跟踪残留：tools/msedgedriver/ 80MB（含 .bak147）——2026-10-07 处置为 git
+  untrack + .gitignore（exe 留盘供本地 E2E）；**icon.jpg / test.pdf / ocr*.ps1
+  零引用已删**（2026-10-13，ADR-0041）：四文件 git tracked 且全仓库零引用，
+  哨兵 `src/__tests__/root_residue_cleanup.test.ts` 固化。
 - 根目录 29 份陈旧 log + 2 张 tmp_repro_*.png 已按宪法§四清理（本分支）。
 
 ## 五、审查误报更正（复核的价值）
