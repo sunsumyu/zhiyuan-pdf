@@ -8,7 +8,7 @@ use pdf_viewer_core::edit::debug_trace::{
 };
 use crate::render::canvas_overlay::path_bbox_summary;
 use pdf_viewer_core::render::effective_page_plan::SuppressedVectorTextRuns;
-use crate::viewport_culling::path_object_bbox;
+use pdf_viewer_core::render::viewport_culling::path_object_bbox;
 use pdf_viewer_core::models::{
     BoundingBox, VectorImageObject, VectorPathObject, VectorRenderObject, VectorTextObject,
 };

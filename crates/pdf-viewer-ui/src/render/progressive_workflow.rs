@@ -13,7 +13,7 @@ use crate::render::workflow::{
     progressive_start_result, progressive_step_result, ProgressiveRenderStartResult,
     ProgressiveRenderStepResult,
 };
-use crate::viewport_culling::resolve_page_viewport_bbox;
+use pdf_viewer_core::render::viewport_culling::resolve_page_viewport_bbox;
 
 pub fn start_progressive_render() -> ProgressiveRenderStartResult {
     let start = with_page_and_scene(|state, prepared_scene| {

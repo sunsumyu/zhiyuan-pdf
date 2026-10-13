@@ -13,7 +13,7 @@ use pdf_viewer_core::render::frame_cache::{
 use crate::render::render_store::{
     schedule_render_frame, RenderFrameEnvelope as HostRenderFrameEnvelope,
 };
-use crate::render::layer_cache::{FrameCacheStoreResult, HostFrameCacheState, HostPresentState};
+use pdf_viewer_core::render::layer_cache::{FrameCacheStoreResult, HostFrameCacheState, HostPresentState};
 use crate::render::workflow::{
     build_render_frame_envelope, frame_plan_requires_render, frame_plans_share_render_work,
     settle_render_frame_inner, RenderFrameEnvelope, RenderFrameTransition,

@@ -3,7 +3,7 @@ pub use pdf_viewer_core::render::plan_builder::*;
 
 use pdf_viewer_core::common::sanitize::sanitize_positive;
 use pdf_viewer_core::render::present_plan::{preview_is_settled, quantize_cache_zoom, resolve_present_policy};
-use crate::render::layer_cache::{
+use pdf_viewer_core::render::layer_cache::{
     build_base_cache_key, build_detail_cache_key, detail_tile_render_zoom,
     find_reusable_base_layer, find_reusable_detail_tile, reusable_base_layer_is_displayed,
     HostFrameCacheState, HostPresentState,

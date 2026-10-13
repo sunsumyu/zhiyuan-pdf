@@ -94,6 +94,6 @@ fn mid_gesture_commit_must_not_create_phantom_base_cache_entry() {
 }
 
 // helper: fresh present state without reaching into another crate's internals
-fn pdf_viewer_ui_present_state_default() -> crate::render::layer_cache::HostPresentState {
-    crate::render::layer_cache::HostPresentState::default()
+fn pdf_viewer_ui_present_state_default() -> pdf_viewer_core::render::layer_cache::HostPresentState {
+    pdf_viewer_core::render::layer_cache::HostPresentState::default()
 }

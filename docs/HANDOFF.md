@@ -4,6 +4,30 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-13（第二批结构项）— 清退残余纯 re-export shim（ADR-0039）
+
+- **立项**：复核 §二 死代码收尾条目「仍存活：约 17 个纯 re-export shim……清退前
+  需先补『旧路径无调用方』哨兵」。ADR-0032/0033 已清退绝大多数，剩两个 glob
+  再导出文件在 ADR-0033 清单之外幸存。
+- **取证**：`viewport_culling.rs`（`pub use …viewport_culling::*` + 一条**零调用
+  方**的 `bbox_intersects` 再导出）与 `render/layer_cache.rs`（`pub use
+  …layer_cache::*`，ADR-0032 改名产物）均无逻辑，仅留 UI 本地死路径 + 一次跳转；
+  全仓库（core/UI 之外）零模块引用。`api.rs` 为文档化的 umbrella 发现点，**不**
+  属 shim。
+- **红灯哨兵先行**：`src/__tests__/residual_shim_retirement.test.ts` 4 例——shim
+  文件不存在 / 无 UI 源引用旧模块路径 / 模块声明不存在 / 调用方走 canonical
+  core 路径。**实现前 3/4 红 → 实现后 4/4 绿**。
+- **最小实现**：9 处 UI 调用点迁移 `pdf_viewer_core::render::{viewport_culling,
+  layer_cache}`；删 `viewport_culling.rs` + `lib.rs` 声明、`render/layer_cache.rs`
+  + `render/mod.rs` 声明；同步订正 ADR-0032 哨兵
+  `tile_module_naming.test.ts`（原断言 UI `layer_cache.rs` 存在 → 改为不存在）。
+- **门禁**：core 279 / clippy 双目标 0 warning / wasm 契约 25 / vitest **231**
+  （227+4 哨兵）/ tsc 0 / TS 构建 0 / **全量 E2E 19/19**。改 Rust → 先
+  `wasm:pdf-viewer-ui && e2e:build`；**wasm 产物哈希不变**（`-D_lB7z4G`）= 零
+  运行时代码变更的直接证据。
+- **下一循环候选**：复核 §一~§六 已全部兑现或经取证判定不做（见 §二 判定注记）；
+  ② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-12（第二批结构项）— 清退 onscreen 渐进渲染面（ADR-0038）
 
 - **立项**：复核 §二 死代码 + §五 审查误报更正 #3「stepProgressiveRenderOffscreen

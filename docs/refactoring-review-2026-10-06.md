@@ -79,8 +79,12 @@ stepProgressiveRender（onscreen）、verify_editor_bugs 生产导入。
 （孤儿构造器）。第一批（fc03940）只删了 TS 适配器半边；哨兵
 `src/__tests__/onscreen_progressive_retirement.test.ts` 固化，offscreen +
 lifecycle 面全保留（§五 #3）。
-**仍存活**：约 17 个纯 re-export shim（`dom_projection`/`style_mapper`/
-`render::tile_cache` 等，约 60 调用点）——清退前需先补「旧路径无调用方」哨兵。
+**已清退**（2026-10-13，ADR-0039）：残余两个 glob 再导出 shim 清退——
+`viewport_culling.rs`（+ 一条零调用方的 `bbox_intersects` 再导出）与
+`render/layer_cache.rs`（ADR-0032 改名产物）。9 处 UI 调用点迁移 canonical
+core 路径，删模块声明，哨兵 `src/__tests__/residual_shim_retirement.test.ts`
+固化；ADR-0032 哨兵同步订正。**至此 §二「纯 re-export shim」条目归零**
+（`api.rs` 为文档化的 umbrella 发现点，非 shim）。
 **已清退**（2026-10-11，ADR-0033）：18 个 UI 侧纯再导出 shim 文件全部删除
 （`dom_projection`/`style_mapper`/`viewport_refresh`/`models`/`runtime` +
 `render/{frame_cache,layer,effective_page_plan,prepared_scene,progressive}` +
@@ -201,4 +205,7 @@ Reference + thread_local 归位）。** **已清退**（2026-10-08，ADR-0030）
   →`layer_cache.rs`，删 core/UI 两个说谎 shim，core+UI 共 9 处引用迁移
   canonical，哨兵固化（2026-10-08，ADR-0032）；
   ✅ 其余 shim/别名清退——18 个 UI 侧纯再导出 shim 文件删除、69 处调用点迁移
-  canonical core 路径，哨兵固化（2026-10-11，ADR-0033）。
+  canonical core 路径，哨兵固化（2026-10-11，ADR-0033）；
+  ✅ 残余 glob 再导出 shim 清退——`viewport_culling.rs` 与
+  `render/layer_cache.rs` 删除、9 处调用迁移 canonical core 路径，哨兵固化
+  （2026-10-13，ADR-0039）。

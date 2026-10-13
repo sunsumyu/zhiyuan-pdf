@@ -19,7 +19,7 @@ use pdf_viewer_core::render::effective_page_plan::{
 };
 use pdf_viewer_core::render::prepared_scene::PreparedPageScene;
 use pdf_viewer_core::render::progressive::ProgressiveVectorRenderTask;
-use crate::viewport_culling::{glyph_run_intersects_viewport, resolve_page_viewport_bbox};
+use pdf_viewer_core::render::viewport_culling::{glyph_run_intersects_viewport, resolve_page_viewport_bbox};
 use pdf_viewer_core::models::PageState;
 
 impl CanvasRenderer {

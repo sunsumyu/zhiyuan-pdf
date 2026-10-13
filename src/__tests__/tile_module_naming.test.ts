@@ -46,9 +46,12 @@ describe('tile modules are named by content, not version (refactor §六 第三�
         expect(existsSync(resolve(CORE_SRC, 'render/layer_cache.rs'))).toBe(true);
     });
 
-    it('the UI tile_cache shim is gone; layer_cache shim exists', () => {
+    it('the UI tile_cache shim is gone (layer_cache shim since retired too)', () => {
         expect(existsSync(resolve(UI_SRC, 'render/tile_cache.rs'))).toBe(false);
-        expect(existsSync(resolve(UI_SRC, 'render/layer_cache.rs'))).toBe(true);
+        // The UI `layer_cache.rs` re-export shim (ADR-0032 rename target) was
+        // retired by ADR-0039 (residual pure re-export shim clean-up); callers
+        // now use `pdf_viewer_core::render::layer_cache` directly.
+        expect(existsSync(resolve(UI_SRC, 'render/layer_cache.rs'))).toBe(false);
     });
 
     it('no Rust source references the version-tagged module names', () => {

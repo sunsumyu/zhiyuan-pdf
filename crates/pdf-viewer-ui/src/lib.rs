@@ -18,7 +18,6 @@ pub mod render;
 pub mod review;
 pub mod ui_state_store;
 pub mod viewer;
-pub mod viewport_culling;
 pub mod zoom;
 
 pub mod bridge;
