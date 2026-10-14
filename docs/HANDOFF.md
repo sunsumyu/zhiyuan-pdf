@@ -4,6 +4,37 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-14（第二批结构项）— 拆 vector_page_model builder（ADR-0042）
+
+- **立项**：复核 §二 过长函数「Rust 仅 3 个超 300 行：parse_content_stream 603 /
+  build_vector_page_model_from_display_list 379 / build_frame_plan_result 312。
+  处置：第二批 Extract Function + Introduce Parameter Object」。
+- **取证**：三函数定位——`parse_content_stream`（`src-tauri` 递归状态机，穿 7 个
+  可变参数）、`build_frame_plan_result`（`pdf-viewer-ui` 缩放热路径，ADR-0013）
+  均为最高风险，**本轮不做**；`build_vector_page_model_from_display_list`
+  是**纯函数**（入参仅 `&PageDisplayList`，无 doc/全局态/IO），Phase 缝清晰，
+  有 `#[cfg(test)]` 载体 → 选定。
+- **红灯契约先行**：`vector_engine.rs` 加 `#[cfg(test)] mod tests` 4 例，引用尚
+  未创建的 `aggregate_text_runs` / `infer_layout_blocks` / `compress_palette`。
+  **实现前 `cargo test` 编译失败（E0425 ×5）→ 实现后 4/4 绿**。
+- **最小实现**：按 Phase 缝 Extract Function；主函数 **433 → 55 行**。逐字节保留
+  行为（守卫改 early return、两局部变量收敛为 `compress_palette` 返回值、删冗余
+  `text_runs.clone()`）。未引入参数对象（三块各自闭合，复核所提不适用）。
+- **门禁**：core 284（含并发方 rag 模块）/ `cargo test -p pdf-viewer-standalone
+  --lib` **146**（142+4 契约）/ clippy(`-p pdf-viewer-standalone` native) 0 warning
+  / wasm 契约 25 / vitest **236** / tsc 0 / TS 构建 0 / **E2E zoom glob 12/12**。
+  §一 mtime 哨兵曾红 → `wasm:pdf-viewer-ui` 重建后绿。
+- **E2E 波动判读**（§6）：首轮批量 1 例假失败，捕获复跑 12/12 全绿，判为并发负载
+  抖动。
+- **工作区外部改动**：本轮开始后工作区出现**非本循环产物**的未提交改动
+  （根 `Cargo.toml` + `crates/pdf-viewer-core/src/lib.rs` 被改；新增未跟踪
+  `crates/rag-ingest/`、`crates/pdf-viewer-core/src/rag/`；mtime 15:25–15:33）。
+  经 `OffPeakList`/`CronList` 确认非本会话自动化，属外部会话/用户在制工作——
+  **未触碰、未提交、未回退**；仅提交本循环的 `vector_engine.rs` + 知识产物。
+- **下一循环候选**：复核 §二 另两个 Rust 超长函数（`parse_content_stream` /
+  `build_frame_plan_result`）——均属最高风险区，需专门取证再定；② pre-warm 已
+  否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-13（第二批结构项）— 清理零引用根目录残留（ADR-0041）
 
 - **立项**：复核 §四 文档与仓库卫生「跟踪残留：icon.jpg / test.pdf / ocr*.ps1

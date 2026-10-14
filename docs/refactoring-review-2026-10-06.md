@@ -63,6 +63,17 @@ Function 为模块级 `renderVectorLayer` + Introduce Parameter Object
 超 300 行：parse_content_stream 603、build_vector_page_model_from_display_list
 379、build_frame_plan_result 312（混 render_reason/gesture/DPR 预算/缓存键
 四职责）。**处置：第二批 Extract Function + Introduce Parameter Object。**
+✅ build_vector_page_model_from_display_list **拆毕**（2026-10-14，ADR-0042）：
+纯函数（入参仅 `&PageDisplayList`，无 doc/全局态/IO），按 Phase 缝 Extract
+Function 为 `aggregate_text_runs` / `infer_layout_blocks` / `compress_palette`，
+主函数 433 → 55 行；4 例 `#[cfg(test)]` 行为契约钉住聚合/分块/调色板语义。
+**余项判定**（2026-10-14 取证）：`parse_content_stream` 是巨型 `match op_str`
+状态机（唯一大块 `Do` arm 含 XObject/图像/Form **递归**，需穿 7 个可变参数），
+`build_frame_plan_result` 是缩放渲染热路径（ADR-0013 逐帧多次调用，跨
+`ZOOM_STATE`/`present_state`/`frame_cache` 三方共享态）——均属**最高风险区**，
+需专门取证（热路径洁净受 ADR-0013/0022 约束），**本轮不做**。复核所提
+「Introduce Parameter Object」对已拆的三块不适用（各自闭合，强行引入属过度
+设计）。
 过大模块仅 vector_host.ts 1142 行（三职责）。
 
 ### 神秘命名
