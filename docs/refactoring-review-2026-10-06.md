@@ -67,13 +67,18 @@ Function 为模块级 `renderVectorLayer` + Introduce Parameter Object
 纯函数（入参仅 `&PageDisplayList`，无 doc/全局态/IO），按 Phase 缝 Extract
 Function 为 `aggregate_text_runs` / `infer_layout_blocks` / `compress_palette`，
 主函数 433 → 55 行；4 例 `#[cfg(test)]` 行为契约钉住聚合/分块/调色板语义。
-**余项判定**（2026-10-14 取证）：`parse_content_stream` 是巨型 `match op_str`
+✅ build_frame_plan_result **拆毕**（2026-10-15，ADR-0044）：取证确认是**纯规划器**
+（`grep 'zoom_state\.\w* ='` 空——只读不回写 `target_zoom`，ADR-0019），头/尾两簇
+Extract Function + Introduce Parameter Object——`resolve_render_inputs`
+（`RenderInputs`：reason 归一化 / stable 帧判定 / DPR 预算 / 渲染缩放）与
+`resolve_cache_keys`（`CacheKeyInputs`：base/detail 键选择）；主函数 322 → 263 行
+（中段几何/present 编排不属点名职责，保留内联）；4 例 wasm-bindgen 行为契约。
+**余项判定**（2026-10-15 取证）：`parse_content_stream` 是巨型 `match op_str`
 状态机（唯一大块 `Do` arm 含 XObject/图像/Form **递归**，需穿 7 个可变参数），
-`build_frame_plan_result` 是缩放渲染热路径（ADR-0013 逐帧多次调用，跨
-`ZOOM_STATE`/`present_state`/`frame_cache` 三方共享态）——均属**最高风险区**，
-需专门取证（热路径洁净受 ADR-0013/0022 约束），**本轮不做**。复核所提
-「Introduce Parameter Object」对已拆的三块不适用（各自闭合，强行引入属过度
-设计）。
+属**最高风险区**，需专门取证（热路径洁净受 ADR-0013/0022 约束），**判定不做**
+（收益/风险比不成立）。复核所提「Introduce Parameter Object」对已拆各块：
+`build_frame_plan_result` 适用（头/尾各收敛为参数对象）；`build_vector_page_model`
+不适用（三块各自闭合，强行引入属过度设计）。
 过大模块仅 vector_host.ts 1142 行（三职责）。
 
 ### 神秘命名

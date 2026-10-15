@@ -208,3 +208,106 @@ fn legitimate_base_reuse_still_works_when_bitmap_exists() {
         "the reuse flag must reflect the legitimate reuse"
     );
 }
+
+// ─── ADR-0044: head/tail phase helpers extracted from build_frame_plan_result ─
+// The 321-line orchestrator mixed the four concerns the refactoring review
+// named. These two helpers own the head (request → RenderInputs: reason
+// normalization + gesture/DPR budget + render-zoom resolution) and the tail
+// (resolved state → cache keys). The geometry/present-policy middle stays
+// inline — it is not one of the named responsibilities.
+use crate::present::plan_builder::{
+    resolve_cache_keys, resolve_render_inputs, CacheKeyInputs, ViewportTileResult,
+};
+use crate::zoom::zoom_store::HostZoomState;
+
+/// Head phase: the request → reason/budget/render-zoom derivation must be
+/// identical to what the orchestrator inlined before the split.
+#[wasm_bindgen_test::wasm_bindgen_test]
+fn resolve_render_inputs_derives_reason_budget_and_render_zoom() {
+    // target == display → not a gesture refresh → the settle path.
+    reset_zoom(2.0, 2.0);
+    let state = zoom_store::read_zoom_state();
+    let inputs = resolve_render_inputs(&request(2.0), &state);
+
+    assert_eq!(inputs.render_reason, "zoom");
+    assert!(!inputs.stable_document_frame);
+    assert!((inputs.render.display_zoom - 2.0).abs() < 0.001);
+    // The DPR pixel budget is observable as the viewport-tile flip:
+    // viewport 1200×800@1.25 → 1.5M px; budget = 2× = 3M px; page
+    // 595×842@1.25 ≈ 0.78M px·zoom²; 2.0² ≈ 3.13M > 3M budget → tile.
+    assert!(
+        inputs.render.use_viewport_tile,
+        "2.0× exceeds the 3M px budget → viewport tile"
+    );
+}
+
+/// An empty/whitespace reason must normalize to "default" (ADR-0013: this path
+/// is not the page-size path, but it still must label the frame).
+#[wasm_bindgen_test::wasm_bindgen_test]
+fn resolve_render_inputs_normalizes_empty_reason() {
+    let mut req = request(1.0);
+    req.render_reason = "  ".to_string();
+    let inputs = resolve_render_inputs(&req, &HostZoomState::default());
+    assert_eq!(inputs.render_reason, "default");
+    assert!(!inputs.stable_document_frame);
+}
+
+/// Tail phase: a reusable base layer's own key wins over a freshly built key,
+/// so the settle plan presents the bitmap that is really on screen.
+#[wasm_bindgen_test::wasm_bindgen_test]
+fn resolve_cache_keys_prefers_reusable_layer_key() {
+    let tile = ViewportTileResult {
+        tile_left: 10.0,
+        tile_top: 20.0,
+        tile_width: 1190.0,
+        tile_height: 1684.0,
+    };
+    let reusable_base = BaseLayerCacheEntry {
+        key: "doc|0|scene|base|1.2300|1.2500".to_string(),
+        cache_zoom: 1.23,
+        scene_key: "scene".to_string(),
+    };
+    let (base_key, detail_key) = resolve_cache_keys(CacheKeyInputs {
+        session_path: "doc.pdf",
+        session_page: 0,
+        render_scene_key: "scene",
+        device_pixel_ratio: 1.25,
+        requires_preview_base_refresh: false,
+        effective_base_cache_zoom: 1.23,
+        effective_detail_cache_zoom: 2.0,
+        reusable_base_layer: Some(&reusable_base),
+        reusable_detail_tile: None,
+        tile: &tile,
+    });
+    assert_eq!(base_key, "doc|0|scene|base|1.2300|1.2500");
+    // No reusable tile → the detail key is built from the tile geometry.
+    assert!(
+        detail_key.starts_with("doc.pdf|0|scene|detail|2.0000|1.2500|10|20|1190|1684"),
+        "unexpected detail key: {detail_key}"
+    );
+}
+
+/// When the preview base must refresh, the key must be rebuilt (never the
+/// stale reusable key) so the TS frame cache stores a fresh bitmap.
+#[wasm_bindgen_test::wasm_bindgen_test]
+fn resolve_cache_keys_rebuilds_base_key_on_preview_refresh() {
+    let tile = ViewportTileResult::default();
+    let reusable_base = BaseLayerCacheEntry {
+        key: "stale|key".to_string(),
+        cache_zoom: 1.0,
+        scene_key: "scene".to_string(),
+    };
+    let (base_key, _) = resolve_cache_keys(CacheKeyInputs {
+        session_path: "doc.pdf",
+        session_page: 0,
+        render_scene_key: "scene",
+        device_pixel_ratio: 1.25,
+        requires_preview_base_refresh: true,
+        effective_base_cache_zoom: 1.5,
+        effective_detail_cache_zoom: 2.0,
+        reusable_base_layer: Some(&reusable_base),
+        reusable_detail_tile: None,
+        tile: &tile,
+    });
+    assert_eq!(base_key, "doc.pdf|0|scene|base|1.5000|1.2500");
+}

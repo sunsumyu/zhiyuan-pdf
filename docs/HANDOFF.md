@@ -4,6 +4,35 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-15（第二批结构项）— 拆 frame plan builder（ADR-0044）
+
+- **立项**：复核 §二 过长函数余项——`build_frame_plan_result`（`pdf-viewer-ui`
+  缩放渲染热路径）。前轮 ADR-0042 已拆 `build_vector_page_model_from_display_list`，
+  `parse_content_stream` 取证判定不做。
+- **取证**：确认是**纯规划器**（`grep 'zoom_state\.\w* ='` 空——只读不回写
+  `target_zoom`，ADR-0019）；跨 `ZOOM_STATE`/`present_state`/`frame_cache` 三方
+  **读**；`plan_tests.rs` 已有 5 例 wasm-bindgen 契约作回归基线；四职责集中在头
+  （22–69）/尾（249–299）两簇，中段几何/present 不属点名职责。
+- **红灯契约先行**：`plan_tests.rs` 加 4 例契约，引用尚未创建的
+  `resolve_render_inputs` / `resolve_cache_keys`。**实现前 wasm-pack test 编译失败
+  （E0432）→ 实现后 29/29 绿**。
+- **最小实现**：头/尾 Extract Function + Introduce Parameter Object——
+  `resolve_render_inputs`（`RenderInputs`）+ `resolve_cache_keys`
+  （`CacheKeyInputs`）；中段不动；主函数 **322 → 263 行**。首版 `RenderInputs`
+  暴露 `max_render_pixels` 触发 `-D dead-code` → 移除该字段，契约改断其**可观测
+  效果**（viewport-tile 翻转）。
+- **门禁**：core 284 / wasm 契约 **29**（25+4）/ vitest **236** / tsc 0 / TS 构建 0 /
+  clippy（core native+wasm32、ui wasm32、standalone native）0 warning /
+  **E2E zoom glob 12/12**（先 `wasm:pdf-viewer-ui && e2e:build`，§六）。
+- **ADR 编号**：本循环产物本拟编号 0043，发现工作区已有外部会话的未提交
+  `0043-pdf-rag-ingest-pipeline.md`（见下一条会话）→ **改用 0044**，避免编号冲突。
+- **工作区外部改动**：外部会话的在制品（根 `Cargo.toml`/`Cargo.lock`/`core/lib.rs`
+  被改、未跟踪 `crates/rag-ingest/`、`core/src/rag/`、`docs/adr/0043-*`、HANDOFF 顶部
+  条目）**未触碰、未提交**；仅提交本循环的 `plan_builder.rs` + `plan_tests.rs` +
+  `ADR-0044` + 复核 §二 + 本条目。
+- **下一循环候选**：复核 §二 Rust 超长函数已全部处置（拆毕×2 / 判定不做×1）；
+  ② pre-warm 已否决（ADR-0027）；① 用户手感复验仍需用户。
+
 ## 会话 2026-10-14（第二批结构项）— 拆 vector_page_model builder（ADR-0042）
 
 - **立项**：复核 §二 过长函数「Rust 仅 3 个超 300 行：parse_content_stream 603 /

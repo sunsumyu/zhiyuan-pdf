@@ -6,7 +6,7 @@ use pdf_viewer_core::render::present_plan::{preview_is_settled, quantize_cache_z
 use pdf_viewer_core::render::layer_cache::{
     build_base_cache_key, build_detail_cache_key, detail_tile_render_zoom,
     find_reusable_base_layer, find_reusable_detail_tile, reusable_base_layer_is_displayed,
-    HostFrameCacheState, HostPresentState,
+    BaseLayerCacheEntry, DetailTileCacheEntry, HostFrameCacheState, HostPresentState,
 };
 use crate::viewer::viewer_store::HostViewerSession;
 use crate::zoom::zoom_store::HostZoomState;
@@ -19,50 +19,15 @@ pub fn build_frame_plan_result(
     render_scene_key: &str,
     frame_cache: &HostFrameCacheState,
 ) -> FramePlanResult {
-    // ADR-0013: peek/schedule/followUp each build a plan per render, so an
-    // unconditional log here fires several times per wheel step. Page-size
-    // changes belong to the document-open/page-turn events, not this path.
-    let render_reason = if request.render_reason.trim().is_empty() {
-        "default".to_string()
-    } else {
-        request.render_reason.clone()
-    };
-    let stable_document_frame = is_stable_document_frame(&render_reason);
-    // ADR-0012: the reknock dispatches at `visual_zoom` while the animation
-    // keeps moving, so by plan-build time `preview_settled` may already be
-    // true and cannot distinguish "mid-gesture refresh" from "final render".
-    // The request's captured display_zoom vs the live target can: they differ
-    // while the gesture is still running, and are equal at the final render.
-    let gesture_refresh = {
-        use pdf_viewer_core::render::zoom::animation::ZOOM_SETTLED_THRESHOLD;
-        let live_target = sanitize_positive(zoom_state.target_zoom, request.display_zoom);
-        (request.display_zoom - live_target).abs() > ZOOM_SETTLED_THRESHOLD
-    };
-    // ADR-0016: cost budget for the full-page base bitmap. Two viewports'
-    // worth of device pixels is the empirical ceiling — the visible region is
-    // covered at native resolution by the detail tile anyway, so the base only
-    // needs to stay cheap to allocate and copy. Derived here (not in TS) so the
-    // budget adapts to screen size and DPR with no bridge change.
-    let dpr = if request.device_pixel_ratio.is_finite() && request.device_pixel_ratio > 0.0 {
-        request.device_pixel_ratio
-    } else {
-        1.0
-    };
-    let viewport_px = request.viewport_width.max(0.0)
-        * request.viewport_height.max(0.0)
-        * dpr
-        * dpr;
-    let max_render_pixels = (viewport_px * 2.0).max(1_000_000.0);
-    let render = resolve_render_zoom_result(&RenderZoomRequest {
-        display_zoom: request.display_zoom,
-        page_width: request.page_width,
-        page_height: request.page_height,
-        device_pixel_ratio: request.device_pixel_ratio,
-        max_zoom: request.max_zoom,
-        max_canvas_dim: request.max_canvas_dim,
-        prefer_viewport_tile: gesture_refresh,
-        max_render_pixels,
-    });
+    // Head phase (ADR-0044): request → render_reason / stable frame / DPR
+    // pixel budget / resolved render zooms. Extracted so the four named
+    // responsibilities no longer sit inline in the 300-line orchestrator.
+    let RenderInputs {
+        render_reason,
+        stable_document_frame,
+        render,
+        ..
+    } = resolve_render_inputs(request, zoom_state);
     let display_width = request.page_width.max(1.0) * render.display_zoom.max(0.1);
     let display_height = request.page_height.max(1.0) * render.display_zoom.max(0.1);
     let viewport_width = request.viewport_width.max(0.0);
@@ -246,49 +211,25 @@ pub fn build_frame_plan_result(
         present_policy.prefer_progressive_detail
     };
 
+    // Tail phase (ADR-0044): resolved state → the two frame-cache keys. A
+    // reusable layer/tile keeps the key it was painted under; otherwise the
+    // key is rebuilt from the session + scene + effective cache zoom.
     let session_path = viewer_session
         .path
         .clone()
         .unwrap_or_else(|| "__unknown__".to_string());
-    let session_page = viewer_session.current_page;
-    let base_cache_key = if requires_preview_base_refresh {
-        build_base_cache_key(
-            &session_path,
-            session_page,
-            render_scene_key,
-            effective_base_cache_zoom,
-            request.device_pixel_ratio,
-        )
-    } else {
-        reusable_base_layer
-            .as_ref()
-            .map(|layer| layer.key.clone())
-            .unwrap_or_else(|| {
-                build_base_cache_key(
-                    &session_path,
-                    session_page,
-                    render_scene_key,
-                    effective_base_cache_zoom,
-                    request.device_pixel_ratio,
-                )
-            })
-    };
-    let detail_cache_key = reusable_detail_tile
-        .as_ref()
-        .map(|tile| tile.key.clone())
-        .unwrap_or_else(|| {
-            build_detail_cache_key(
-                &session_path,
-                session_page,
-                render_scene_key,
-                effective_detail_cache_zoom,
-                request.device_pixel_ratio,
-                tile.tile_left,
-                tile.tile_top,
-                tile.tile_width,
-                tile.tile_height,
-            )
-        });
+    let (base_cache_key, detail_cache_key) = resolve_cache_keys(CacheKeyInputs {
+        session_path: &session_path,
+        session_page: viewer_session.current_page,
+        render_scene_key,
+        device_pixel_ratio: request.device_pixel_ratio,
+        requires_preview_base_refresh,
+        effective_base_cache_zoom,
+        effective_detail_cache_zoom,
+        reusable_base_layer: reusable_base_layer.as_ref(),
+        reusable_detail_tile: reusable_detail_tile.as_ref(),
+        tile: &tile,
+    });
 
     // The bitmap this plan presents: a reused tile keeps the zoom it was
     // actually painted at; a fresh render paints at render_zoom (exact visual
@@ -332,4 +273,148 @@ pub fn build_frame_plan_result(
         tile_width: tile.tile_width,
         tile_height: tile.tile_height,
     }
+}
+
+/// ADR-0044: the head-phase products of a frame plan — everything derived
+/// from the request + live zoom state before any geometry or cache lookup.
+pub(crate) struct RenderInputs {
+    /// Normalized render reason ("default" when the request left it blank).
+    pub render_reason: String,
+    /// ADR-0001/0013: `editorVisibility` / `documentMutation` force a full,
+    /// synchronous document-frame render; zoom/scroll reasons do not.
+    pub stable_document_frame: bool,
+    /// The resolved render zooms (display/render/base + viewport-tile flag).
+    /// The DPR pixel budget is folded in here as the viewport-tile flip.
+    pub render: RenderZoomResult,
+}
+
+/// Head phase (ADR-0044): normalize the render reason, decide whether this is
+/// a stable document frame, derive the DPR-aware pixel budget, and resolve the
+/// render zooms. Pure — reads `zoom_state`, never writes it (ADR-0019).
+pub(crate) fn resolve_render_inputs(
+    request: &FramePlanRequest,
+    zoom_state: &HostZoomState,
+) -> RenderInputs {
+    // ADR-0013: peek/schedule/followUp each build a plan per render, so an
+    // unconditional log here fires several times per wheel step. Page-size
+    // changes belong to the document-open/page-turn events, not this path.
+    let render_reason = if request.render_reason.trim().is_empty() {
+        "default".to_string()
+    } else {
+        request.render_reason.clone()
+    };
+    let stable_document_frame = is_stable_document_frame(&render_reason);
+    // ADR-0012: the reknock dispatches at `visual_zoom` while the animation
+    // keeps moving, so by plan-build time `preview_settled` may already be
+    // true and cannot distinguish "mid-gesture refresh" from "final render".
+    // The request's captured display_zoom vs the live target can: they differ
+    // while the gesture is still running, and are equal at the final render.
+    let gesture_refresh = {
+        use pdf_viewer_core::render::zoom::animation::ZOOM_SETTLED_THRESHOLD;
+        let live_target = sanitize_positive(zoom_state.target_zoom, request.display_zoom);
+        (request.display_zoom - live_target).abs() > ZOOM_SETTLED_THRESHOLD
+    };
+    // ADR-0016: cost budget for the full-page base bitmap. Two viewports'
+    // worth of device pixels is the empirical ceiling — the visible region is
+    // covered at native resolution by the detail tile anyway, so the base only
+    // needs to stay cheap to allocate and copy. Derived here (not in TS) so the
+    // budget adapts to screen size and DPR with no bridge change.
+    let dpr = if request.device_pixel_ratio.is_finite() && request.device_pixel_ratio > 0.0 {
+        request.device_pixel_ratio
+    } else {
+        1.0
+    };
+    let viewport_px = request.viewport_width.max(0.0)
+        * request.viewport_height.max(0.0)
+        * dpr
+        * dpr;
+    let max_render_pixels = (viewport_px * 2.0).max(1_000_000.0);
+    let render = resolve_render_zoom_result(&RenderZoomRequest {
+        display_zoom: request.display_zoom,
+        page_width: request.page_width,
+        page_height: request.page_height,
+        device_pixel_ratio: request.device_pixel_ratio,
+        max_zoom: request.max_zoom,
+        max_canvas_dim: request.max_canvas_dim,
+        prefer_viewport_tile: gesture_refresh,
+        max_render_pixels,
+    });
+    RenderInputs {
+        render_reason,
+        stable_document_frame,
+        render,
+    }
+}
+
+/// ADR-0044: the tail-phase inputs to cache-key resolution — the resolved
+/// session/scene identity, the effective cache zooms, and any reusable
+/// layer/tile the frame will present.
+pub(crate) struct CacheKeyInputs<'a> {
+    pub session_path: &'a str,
+    pub session_page: u16,
+    pub render_scene_key: &'a str,
+    pub device_pixel_ratio: f32,
+    /// ADR-0023: when the preview base must refresh, the reusable key is stale
+    /// (its bitmap is being replaced) and the key is rebuilt.
+    pub requires_preview_base_refresh: bool,
+    pub effective_base_cache_zoom: f32,
+    pub effective_detail_cache_zoom: f32,
+    pub reusable_base_layer: Option<&'a BaseLayerCacheEntry>,
+    pub reusable_detail_tile: Option<&'a DetailTileCacheEntry>,
+    pub tile: &'a ViewportTileResult,
+}
+
+/// Tail phase (ADR-0044): resolve the base and detail frame-cache keys. A
+/// reusable layer/tile keeps the key it was painted under; otherwise the key
+/// is rebuilt from the session + scene + effective cache zoom.
+pub(crate) fn resolve_cache_keys(inputs: CacheKeyInputs<'_>) -> (String, String) {
+    let CacheKeyInputs {
+        session_path,
+        session_page,
+        render_scene_key,
+        device_pixel_ratio,
+        requires_preview_base_refresh,
+        effective_base_cache_zoom,
+        effective_detail_cache_zoom,
+        reusable_base_layer,
+        reusable_detail_tile,
+        tile,
+    } = inputs;
+    let base_cache_key = if requires_preview_base_refresh {
+        build_base_cache_key(
+            session_path,
+            session_page,
+            render_scene_key,
+            effective_base_cache_zoom,
+            device_pixel_ratio,
+        )
+    } else {
+        reusable_base_layer
+            .map(|layer| layer.key.clone())
+            .unwrap_or_else(|| {
+                build_base_cache_key(
+                    session_path,
+                    session_page,
+                    render_scene_key,
+                    effective_base_cache_zoom,
+                    device_pixel_ratio,
+                )
+            })
+    };
+    let detail_cache_key = reusable_detail_tile
+        .map(|tile| tile.key.clone())
+        .unwrap_or_else(|| {
+            build_detail_cache_key(
+                session_path,
+                session_page,
+                render_scene_key,
+                effective_detail_cache_zoom,
+                device_pixel_ratio,
+                tile.tile_left,
+                tile.tile_top,
+                tile.tile_width,
+                tile.tile_height,
+            )
+        });
+    (base_cache_key, detail_cache_key)
 }
