@@ -25,7 +25,9 @@ const framePlan = readFileSync(
 
 function buildRequestBody(): string {
     const start = framePlan.indexOf('function buildRequest');
-    const end = framePlan.indexOf('function buildRenderRequest');
+    // ADR-0046: the verbatim `buildRenderRequest` alias wrapper is gone; the next
+    // function after the builder is `peek`.
+    const end = framePlan.indexOf('function peek');
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
     return framePlan.slice(start, end);

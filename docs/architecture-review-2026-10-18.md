@@ -163,6 +163,17 @@ B2/C3（判定不做）、C1（渲染像素，需独立契约）、C2/D（收益
   - 哨兵：`src/__tests__/editor_mode_shim_retirement.test.ts`（5 例，红→绿）
 - **门禁**：core 284 / wasm 契约 29 / vitest 241 / clippy 双目标 0 / tsc 0 /
   TS 构建 0 / E2E zoom glob 12/12。
-- **仍未处置（后续候选）**：A4（`frame_plan.ts` 别名，热路径需行为契约）、
-  B1（`createEditorHost` 671 行 divergent change）、B3（vector_host 双 observe）、
-  C1（`draw_text_run` 12 参 Data Clumps）、C2（bbox 助手三处重复）。
+- **仍未处置（后续候选）**：B1（`createEditorHost` 671 行 divergent change）、
+  B3（vector_host 双 observe）、C1（`draw_text_run` 12 参 Data Clumps）、
+  C2（bbox 助手三处重复）。
+
+### A4 已兑现（2026-10-18，ADR-0046）
+
+- **A4 `frame_plan.ts` `buildRenderRequest` 逐字别名** → 删包装，公开键别名到
+  `buildRequest`（`buildRenderRequest: buildRequest`）；四个外部消费者零改动。
+  订正两个以 `function buildRenderRequest` 为切片锚点的旧哨兵
+  （`build_request_scroll_reads` / `viewport_geometry`）→ 改锚 `function peek`。
+  新哨兵 `frame_plan_build_request_alias.test.ts`（4 例，红→绿）。
+- **门禁**：vitest 245 / tsc 0 / TS 构建 0 / E2E zoom glob 12/12（首轮 1 例
+  reknock 假失败，复跑全绿）。
+- **A 类（确定性浅模块）至此全部清退**；余下 B/C/D 为设计变更或收益小项。

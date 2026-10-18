@@ -207,10 +207,6 @@ export function createFramePlanAdapter(deps: FramePlanAdapterDeps): FramePlanAda
         };
     }
 
-    function buildRenderRequest(displayZoom: number, renderReason: RenderReason = 'default'): Record<string, number | string | boolean> {
-        return buildRequest(displayZoom, renderReason);
-    }
-
     function peek(displayZoom: number, renderReason: RenderReason = 'default', prebuiltRequest?: Record<string, number | string | boolean>): RustFramePlan | null {
         try {
             return timedPlan('peek', () =>
@@ -399,7 +395,9 @@ export function createFramePlanAdapter(deps: FramePlanAdapterDeps): FramePlanAda
     }
 
     return {
-        buildRenderRequest,
+        // ADR-0046: public adapter key preserved; the verbatim alias wrapper is
+        // gone — this is the same function object as the internal builder.
+        buildRenderRequest: buildRequest,
         peek,
         take,
         stepPreview,

@@ -4,6 +4,31 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-18（二）— 删 frame_plan 别名包装（ADR-0046）
+
+- **立项**：承接同日审计 §A4——`frame_plan.ts` 的 `buildRenderRequest` 是
+  `buildRequest` 的**逐字同体别名**（接口=实现，depth=0），删除测试 = 复杂度不
+  重现。A 类（确定性浅模块）的最后一项。
+- **红灯契约先行**：`src/__tests__/frame_plan_build_request_alias.test.ts` 4 例
+  （真实 builder 只定义一次 / 无 `function buildRenderRequest` 包装 / 公开键仍
+  `buildRenderRequest: buildRequest` / 无 `return buildRequest(...)` 转发体）。
+  **实现前 3 红 1 绿 → 实现后 4/4 绿**。
+- **最小实现**：删包装函数，返回对象改 `buildRenderRequest: buildRequest`
+  （同一函数对象，公开接口不变，四个消费者零改动）。**订正 2 个锚定哨兵**
+  （`build_request_scroll_reads` / `viewport_geometry`）：原以
+  `indexOf('function buildRenderRequest')` 作切片结束，别名删除后改为
+  `indexOf('function peek')`，断言语义不变。
+- **行为等价性**：别名前后调用的是同一函数对象，入参默认值/返回值/DOM 读取次数
+  全一致；纯 TS 改动，**未动 Rust，wasm 哈希不变**。
+- **门禁**：vitest **245**（241+4 哨兵）/ tsc 0 / TS 构建 0 / **E2E zoom glob
+  12/12**（首轮 `zoom_reknock_cadence` 1 例假失败：单跑 9.70→14.24→通过，
+  复跑全绿，§六）。
+- **工作区外部改动**：rag-ingest 在制品仍未触碰、未提交；仅提交本循环的
+  `frame_plan.ts` + 2 订正哨兵 + 新哨兵 + ADR-0046 + 审计报告 §A4 + 本条目。
+- **下一循环候选**：B1 `createEditorHost`（671 行 divergent change，需先补契约）、
+  B3 vector_host 双 observe、C1 `draw_text_run` 12 参 Data Clumps、
+  C2 bbox 助手三处重复、D scheduler/workflow 改名。
+
 ## 会话 2026-10-18 — 边缘死/浅面清退（ADR-0045）
 
 - **立项**：用户要求「按 Matt 深模块原则做删除测试、收缩变量范围、各司其职，

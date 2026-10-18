@@ -108,7 +108,8 @@ describe('viewport geometry owner (ADR-0014)', () => {
         );
         const buildRequest = framePlan.slice(
             framePlan.indexOf('function buildRequest'),
-            framePlan.indexOf('function buildRenderRequest'),
+            // ADR-0046: `buildRenderRequest` alias wrapper retired; `peek` follows.
+            framePlan.indexOf('function peek'),
         );
         expect(buildRequest).toMatch(/getViewportGeometry\(\)\.read\(\)/);
         expect(buildRequest).not.toMatch(/getBoundingClientRect\(\)/);
