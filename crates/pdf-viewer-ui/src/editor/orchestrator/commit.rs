@@ -1,7 +1,7 @@
 use crate::document::patch_persistence::apply_document_patch_direct;
 use crate::editor::editor_controller::build_active_editor_patch;
 use crate::editor::editor_controller::EditorVisibilityAction;
-use crate::editor::mode::{close_active_editor, read_active_editor_state};
+use crate::editor::session::{close_active_editor, active_editor_state};
 use crate::editor::session::active_editor_draft_text;
 use crate::ui_state_store::remember_paragraph_replacement_target;
 
@@ -23,7 +23,7 @@ pub fn commit_pending_edit_if_any() -> bool {
 }
 
 pub fn commit_active_editor_text(new_text: String) -> EditorVisibilityAction {
-    let active_state = read_active_editor_state();
+    let active_state = active_editor_state();
     crate::chain_trace!(
         "commit.start",
         "newLen" => new_text.chars().count(),
@@ -32,10 +32,11 @@ pub fn commit_active_editor_text(new_text: String) -> EditorVisibilityAction {
     let patch_opt = build_active_editor_patch(new_text);
     let Some(patch) = patch_opt else {
         crate::chain_trace!("commit.build", "ok" => false, "reason" => "noop-or-no-state");
-        let changed = close_active_editor();
+        let had_active = active_editor_state().is_some();
+        close_active_editor();
         return EditorVisibilityAction {
             changed: false,
-            request_visibility_render: changed,
+            request_visibility_render: had_active,
         };
     };
     crate::chain_trace!(
@@ -55,9 +56,10 @@ pub fn commit_active_editor_text(new_text: String) -> EditorVisibilityAction {
         }
     }
     apply_document_patch_direct(patch);
-    let changed = close_active_editor();
+    let had_active = active_editor_state().is_some();
+    close_active_editor();
     EditorVisibilityAction {
         changed: true,
-        request_visibility_render: changed,
+        request_visibility_render: had_active,
     }
 }

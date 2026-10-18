@@ -12,9 +12,9 @@ use pdf_viewer_core::edit::debug_trace::{
 use crate::editor::editor_controller::{
     apply_active_editor_format_action, sync_editor_input, EditorFormatAction,
 };
-use crate::editor::mode::close_active_editor;
+use crate::editor::session::close_active_editor;
 use crate::editor::orchestrator::commit::commit_active_editor_text;
-use crate::editor::session::{active_editor_draft_text, active_editor_has_session_changes};
+use crate::editor::session::{active_editor_draft_text, active_editor_has_session_changes, active_editor_state};
 use crate::present::plan_builder::FramePlanRequest;
 use crate::present::present_store::schedule_render_frame_request;
 use crate::render::workflow::RenderFrameEnvelope;
@@ -219,7 +219,8 @@ pub fn close_editor_tx(_frame_request: FramePlanRequest) -> EditorRenderTransact
             render_frame: None,
         };
     }
-    let changed = close_active_editor();
+    let changed = active_editor_state().is_some();
+    close_active_editor();
     // Same: let JS drive the render.
     EditorRenderTransactionResult {
         changed,

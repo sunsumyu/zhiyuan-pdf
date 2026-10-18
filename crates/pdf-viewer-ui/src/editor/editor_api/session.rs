@@ -311,7 +311,7 @@ impl EditorSession {
         }
 
         // Close active editor if any
-        use crate::editor::mode::close_active_editor;
+        use crate::editor::session::close_active_editor;
         close_active_editor();
 
         editor_store::transition_to_viewing();

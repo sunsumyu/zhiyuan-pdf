@@ -7,7 +7,7 @@ use pdf_viewer_core::edit::debug_trace::{
 };
 use crate::editor::edit_target::edit_target_base_paragraph_id;
 use crate::editor::list_format::{collect_marker_overrides, resolve_active_marker_text};
-use crate::editor::mode::read_active_editor_state;
+use crate::editor::session::active_editor_state;
 use pdf_viewer_core::edit::replacement_snapshot::replacement_target_from_patch_snapshot;
 use crate::editor::session::ActiveEditorTarget;
 use crate::editor::source_identity::collect_target_source_object_indices;
@@ -45,7 +45,7 @@ pub fn collect_paragraph_render_overlays(
     vector_model: Option<&VectorPageModel>,
 ) -> Vec<ParagraphRenderOverlay> {
     let mut overlays = BTreeMap::<String, ParagraphRenderOverlay>::new();
-    let active_state = read_active_editor_state();
+    let active_state = active_editor_state();
     let marker_overrides = collect_marker_overrides(Some(plan), active_state.as_ref());
 
     if let Ok(state) = read_patch_state().read() {

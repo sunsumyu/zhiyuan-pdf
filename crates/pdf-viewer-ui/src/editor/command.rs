@@ -3,7 +3,7 @@ use pdf_viewer_core::edit::debug_trace::{
 };
 use crate::editor::document_edit_ops::{delete_backward, delete_forward, insert_text};
 use pdf_viewer_core::edit::engine_state::LiveEditorParagraphState;
-use crate::editor::mode::read_active_editor_state;
+use crate::editor::session::active_editor_state;
 use crate::editor::navigation::execute_editor_navigation_key;
 use crate::editor::session::{
     active_editor_caret_index, set_active_editor_caret_index, sync_active_editor_input,
@@ -31,7 +31,7 @@ fn effective_editor_state(
     host_text: Option<String>,
     host_caret_index: Option<usize>,
 ) -> Option<LiveEditorParagraphState> {
-    let state = read_active_editor_state()?;
+    let state = active_editor_state()?;
     let before_caret = state.caret_index;
     let before_text = state.current_text().to_string();
     // The host textarea is an IME/event adapter, not the source of truth. Keeping

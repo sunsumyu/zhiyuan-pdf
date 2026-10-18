@@ -5,7 +5,7 @@ use pdf_viewer_core::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
 use crate::editor::host_runtime::read_state as get_editor_host_state;
-use crate::editor::mode::read_active_editor_state;
+use crate::editor::session::active_editor_state;
 use crate::editor::source_geometry::source_line_visual_bbox_for_caret;
 use crate::editor::text_geometry::active_caret_visual;
 use crate::render::canvas::CanvasRenderer;
@@ -83,7 +83,7 @@ pub fn render_active_editor_canvas(
     _draft_text: String,
     _caret_index: u32,
 ) -> bool {
-    let Some(active_state) = read_active_editor_state() else {
+    let Some(active_state) = active_editor_state() else {
         return false;
     };
     let caret_index = active_state.normalized_caret_index();

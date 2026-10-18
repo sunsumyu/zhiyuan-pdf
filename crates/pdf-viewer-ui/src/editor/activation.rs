@@ -13,7 +13,7 @@ use crate::editor::editor_controller::{
     find_paragraph_shell_bbox, open_editor_at_page_point, open_region_editor, set_editor_caret,
     EditorVisibilityAction,
 };
-use crate::editor::mode::{close_active_editor, read_active_editor_state};
+use crate::editor::session::{close_active_editor, active_editor_state};
 use crate::editor::orchestrator::commit::commit_pending_edit_if_any;
 use crate::editor::text_geometry::active_caret_index_at_shell_point;
 use crate::page::page_store::with_page_state;
@@ -186,7 +186,7 @@ pub fn activate_editor_from_client_point(
             // 点空白 = 退出编辑：先 commit pending edit 持久化当前编辑，
             // 再 close 当前 active editor，让 UI 回到 idle。
             let committed = commit_pending_edit_if_any();
-            let had_active = read_active_editor_state().is_some();
+            let had_active = active_editor_state().is_some();
             close_active_editor();
             crate::chain_trace!(
                 "activate.hit-miss-exit",
@@ -303,7 +303,7 @@ pub fn activate_region_editor(
 }
 
 pub fn move_caret_to_client_point(request: MoveCaretToClientPointRequest) -> Option<usize> {
-    let active_state = read_active_editor_state()?;
+    let active_state = active_editor_state()?;
     let draft_text = active_state.current_text().to_string();
     let active_target = active_state.target;
     let shell_bbox = BoundingBox {

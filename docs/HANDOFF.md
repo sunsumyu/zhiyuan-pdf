@@ -4,6 +4,40 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-18 — 边缘死/浅面清退（ADR-0045）
+
+- **立项**：用户要求「按 Matt 深模块原则做删除测试、收缩变量范围、各司其职，
+  并按《重构》做红灯测试」。全仓三层（core / ui / bridge）删除测试审计落
+  `docs/architecture-review-2026-10-18.md`；本轮只吃**最低风险且删除测试通过**
+  的一簇：A1 `ui/src/commands.rs`（孤立文件，无 `mod` 声明）、A2
+  `core/src/render/facade_types.rs`（两个零引用 DTO）、A3
+  `ui/src/editor/mode.rs`（8 个纯改名转发，接口=实现，depth≈0）。
+- **取证**：A1 全仓无 `mod commands`；A2 两 DTO 零引用（仅 `pub mod` 声明）；
+  A3 12 文件经 `crate::editor::mode::` 导入 ~60 调用点，其中
+  `read_active_edit_paragraph`/`read_active_editor_target` 零调用方（被 `pub`
+  藏住）——删掉后 `dead_code` 立即暴露。
+- **红灯契约先行**：`src/__tests__/editor_mode_shim_retirement.test.ts` 5 例
+  （A1/A2 文件消失+符号无引用+无 `pub mod`；A3 `mode.rs` 消失+无
+  `crate::editor::mode` 引用+canonical session 符号仍在且被用+两零调用方改名
+  函数不复活）。**实现前 4 红 1 绿 → 实现后 5/5 绿**。
+- **最小实现**：`git rm` 三文件 + 删两处 `pub mod`；12 调用方改走 canonical
+  `crate::editor::session::*`（去前缀改名 `read_active_editor_state`→
+  `active_editor_state` 等）。**行为等价性关键**：旧 `mode::close_active_editor()
+  -> bool` 语义 = 关之前 active 是否在；canonical 返回 `()`，3 处消费 bool 的
+  调用点改为**先** `active_editor_state().is_some()` **再** close——逐值等价。
+  其余 7 函数为逐字同义转发，零行为变化；三者均无 `#[wasm_bindgen]` 边界。
+- **门禁**：core **284** / wasm 契约 **29** / vitest **241**（236+5 哨兵）/
+  clippy 双目标（core native+wasm32、ui wasm32、standalone native）0 warning /
+  tsc 0 / TS 构建 0 / **E2E zoom glob 12/12**（首轮 1 例并发假失败，复跑全绿，
+  §六）。改 Rust → 先 `wasm:pdf-viewer-ui && e2e:build`。
+- **工作区外部改动**：外部会话 rag-ingest 在制品（根 `Cargo.toml`/`Cargo.lock`/
+  `core/lib.rs`、未跟踪 `crates/rag-ingest/`、`core/src/rag/`、
+  `docs/adr/0043-*`、HANDOFF 顶部 rag 条目）**未触碰、未提交**；仅提交本循环
+  的 3 删 + 12 迁移 + 新哨兵 + 审计报告 + ADR-0045 + 本条目。
+- **下一循环候选**：审计 §B1 `editor/index.ts` `createEditorHost`（671 行
+  divergent change，需先补契约再拆）；§B3 vector_host 双 observe；§C2 bbox
+  助手三处重复。
+
 ## 会话 2026-10-15（第二批结构项）— 拆 frame plan builder（ADR-0044）
 
 - **立项**：复核 §二 过长函数余项——`build_frame_plan_result`（`pdf-viewer-ui`

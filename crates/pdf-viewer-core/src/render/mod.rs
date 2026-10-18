@@ -1,6 +1,5 @@
 pub mod comment_review_state;
 pub mod effective_page_plan;
-pub mod facade_types;
 pub mod find_state;
 pub mod frame_cache;
 pub mod layer;

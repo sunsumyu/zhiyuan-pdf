@@ -8,7 +8,6 @@ pub mod editor_types;
 pub mod host_mode;
 pub mod host_runtime;
 pub mod host_snapshot;
-pub mod mode;
 pub mod orchestrator;
 pub mod workflow;
 

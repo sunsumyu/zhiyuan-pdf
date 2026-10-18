@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::document::patch_persistence::has_persistable_patches;
 use pdf_viewer_core::edit::debug_trace::{resolve_editor_debug_trace, EditorDebugTraceEvent};
 use crate::editor::host_runtime::read_state as get_editor_host_state;
-use crate::editor::mode::is_text_edit_mode_enabled;
-use crate::editor::mode::read_active_editor_state;
+use crate::editor::session::is_text_edit_enabled;
+use crate::editor::session::active_editor_state;
 use crate::editor::projection::{
     project_active_editor_shell, project_paragraph_interaction_targets, ProjectedEditorShell,
     ProjectedParagraphInteractionTarget,
@@ -87,8 +87,8 @@ fn resolve_editor_projection_zoom(requested_display_zoom: f32) -> f32 {
 
 pub fn resolve_editor_host_snapshot(display_zoom: f32) -> EditorHostSnapshot {
     let projection_zoom = resolve_editor_projection_zoom(display_zoom);
-    let enabled = is_text_edit_mode_enabled();
-    let active_state = read_active_editor_state();
+    let enabled = is_text_edit_enabled();
+    let active_state = active_editor_state();
     let page_height = crate::page::page_store::with_page_state(|state| {
         state
             .vector_model
@@ -123,7 +123,7 @@ pub fn resolve_editor_host_snapshot(display_zoom: f32) -> EditorHostSnapshot {
 }
 
 pub fn resolve_active_editor_diagnostics() -> Option<ActiveEditorDiagnostics> {
-    let active_state = read_active_editor_state()?;
+    let active_state = active_editor_state()?;
     let target = active_state.target.clone();
     let text_plan = target.scene.document_plan.body_text_plan.clone();
     let initial_caret_index = target.initial_body_caret_index();
