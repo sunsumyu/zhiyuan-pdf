@@ -1,3 +1,4 @@
+use crate::geometry::bbox_ops::union_bbox;
 use crate::models::{BoundingBox, LayoutRun, ParagraphEditContext};
 
 pub fn source_session_visual_bbox(session: &ParagraphEditContext) -> Option<BoundingBox> {
@@ -11,7 +12,7 @@ pub fn source_visual_bbox_from_runs(runs: &[LayoutRun]) -> Option<BoundingBox> {
             continue;
         };
         combined = Some(match combined {
-            Some(current) => union_bbox(current, run_bbox),
+            Some(current) => union_bbox(&current, &run_bbox),
             None => run_bbox,
         });
     }
@@ -39,7 +40,7 @@ pub fn source_line_visual_bbox_for_caret(
             continue;
         };
         combined = Some(match combined {
-            Some(current) => union_bbox(current, run_bbox),
+            Some(current) => union_bbox(&current, &run_bbox),
             None => run_bbox,
         });
     }
@@ -137,15 +138,6 @@ fn bbox_height(bbox: BoundingBox) -> Option<f32> {
 fn bbox_has_area(bbox: BoundingBox) -> bool {
     bbox_width(bbox).is_some_and(|width| width > 0.0)
         && bbox_height(bbox).is_some_and(|height| height > 0.0)
-}
-
-fn union_bbox(left: BoundingBox, right: BoundingBox) -> BoundingBox {
-    BoundingBox {
-        left: left.left.min(right.left),
-        top: left.top.min(right.top),
-        right: left.right.max(right.right),
-        bottom: left.bottom.max(right.bottom),
-    }
 }
 
 #[cfg(test)]

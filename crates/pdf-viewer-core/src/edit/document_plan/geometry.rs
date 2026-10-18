@@ -3,6 +3,7 @@
 use crate::edit::debug_trace::{
     editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
 };
+use crate::geometry::bbox_ops::{bbox_height, bbox_width};
 use crate::models::{
     BoundingBox, GraphicType, ParagraphEditContext, VectorPageModel, VectorRenderObject,
     VisualMarker,
@@ -58,14 +59,6 @@ fn vector_object_bbox(object: &VectorRenderObject) -> Option<BoundingBox> {
             }
         }
     }
-}
-
-fn bbox_width(bbox: &BoundingBox) -> f32 {
-    (bbox.right - bbox.left).max(0.0)
-}
-
-fn bbox_height(bbox: &BoundingBox) -> f32 {
-    (bbox.bottom - bbox.top).max(0.0)
 }
 
 fn vertical_overlap_height(left: &BoundingBox, right: &BoundingBox) -> f32 {

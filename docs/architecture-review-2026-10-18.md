@@ -177,3 +177,19 @@ B2/C3（判定不做）、C1（渲染像素，需独立契约）、C2/D（收益
 - **门禁**：vitest 245 / tsc 0 / TS 构建 0 / E2E zoom glob 12/12（首轮 1 例
   reknock 假失败，复跑全绿）。
 - **A 类（确定性浅模块）至此全部清退**；余下 B/C/D 为设计变更或收益小项。
+
+### C2 已兑现（2026-10-18，ADR-0047）
+
+- **C2 逐字重复 bbox 助手**：删 `document_plan/geometry.rs` 的私有
+  `bbox_width`/`bbox_height` 与 `source_geometry.rs` 的私有 `union_bbox`，改走
+  canonical `geometry::bbox_ops`（3 份 → 1 份）。
+- **保留** `source_geometry.rs` 的两个 `bbox_width/height -> Option<f32>` 变体：
+  它们**不 clamp** 且以 `is_finite` 过滤，与 canonical 的 `.max(0.0)` **语义不等价**
+  ——删除测试"复杂度不重现但语义不同"，不强行合并。
+- 哨兵 `bbox_ops_dedup.test.ts`（4 例，红→绿）。
+- **门禁**：core 284 / clippy 双目标 0 / wasm 契约 29 / vitest 249 / tsc 0 /
+  TS 构建 0 / E2E zoom glob 12/12（首两轮失败为 TEMP 13G·396 个 scoped_dir
+  环境坑，清理后全绿，见 ADR-0047）。
+- **仍未处置**：B1 `createEditorHost`（设计变更，需独立行为契约）、B3
+  vector_host 双 observe（判定观察）、C1 `draw_text_run` 12 参 Data Clumps
+  （触及渲染像素，需行为契约）、D scheduler/workflow 改名（涉 core 多处引用）。

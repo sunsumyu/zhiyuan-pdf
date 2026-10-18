@@ -4,6 +4,34 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-18（三）— 清退重复 bbox 助手（ADR-0047）
+
+- **立项**：承接同日审计 §C2（Fowler Duplicated Code）——`bbox_width` /
+  `bbox_height` / `union_bbox` 在 canonical `geometry/bbox_ops.rs` 之外被两处
+  **私有重写**。
+- **取证**：`document_plan/geometry.rs` 的 width/height **逐字相同**（同
+  `.max(0.0)`）；`source_geometry.rs` 的 `union_bbox` **同体**（仅按值传参，
+  `BoundingBox: Copy`）。但 `source_geometry.rs` 另两个
+  `bbox_width/height -> Option<f32>` **不 clamp** + `is_finite` 过滤，
+  **语义不等价**（NaN 情形分叉）→ **保留不合并**。
+- **红灯契约先行**：`src/__tests__/bbox_ops_dedup.test.ts` 4 例（canonical 存活 /
+  两处不再私有定义且改 canonical 导入 / Option 变体保留）。**实现前 2 红 2 绿
+  → 实现后 4/4 绿**。
+- **最小实现**：删 3 个逐字重复函数（document_plan 2 + source_geometry 1），加
+  两行 `use crate::geometry::bbox_ops::…`；`union_bbox` 两调用点改 `&` 传参。
+  首次编译 E0308（canonical 收 `&BoundingBox`）→ 2 处补 `&` 后 core 284 绿。
+- **门禁**：core **284** / clippy 双目标（core native+wasm32、ui wasm32、
+  standalone native）0 warning / wasm 契约 **29** / vitest **249**（245+4）/
+  tsc 0 / TS 构建 0 / **E2E zoom glob 12/12**。
+- **E2E 环境坑（§四）**：首轮 9/12、次轮 8/12，失败集合每次不同 → 查 `$TEMP`
+  达 **13G**、`scoped_dir*` **396 个**（"TEMP 盘满 → E2E 全灭"）。清理后单跑
+  失败 spec 通过、复跑 glob **12/12 全绿**，判定环境性假失败。
+- **工作区外部改动**：rag-ingest 在制品仍未触碰、未提交；仅提交本循环的
+  `document_plan/geometry.rs` + `source_geometry.rs` + 新哨兵 + ADR-0047 +
+  审计报告 §C2 + 本条目。
+- **下一循环候选**：C1 `draw_text_run` 12 参 Data Clumps（需渲染像素行为契约）、
+  B1 `createEditorHost`（divergent change，高风险）、D scheduler/workflow 改名。
+
 ## 会话 2026-10-18（二）— 删 frame_plan 别名包装（ADR-0046）
 
 - **立项**：承接同日审计 §A4——`frame_plan.ts` 的 `buildRenderRequest` 是
