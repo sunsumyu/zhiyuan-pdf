@@ -4,6 +4,35 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-18（四）— 文本绘制接口参数对象化（ADR-0048）
+
+- **立项**：承接同日审计 §C1（Fowler Data Clumps + 接口过宽）——
+  `draw_text_run_core` 15 参、`CanvasRenderer::draw_text_run` 13 参，各带
+  `#[allow(clippy::too_many_arguments)]`。这是用户诉求中「收缩变量范围 /
+  各司其职」在渲染层的落点。
+- **取证**：参数天然四簇（content / placement / style / paint）；6 个调用点
+  按位堆裸实参。**关键边界**：`render_run_standalone` 是 `#[wasm_bindgen]`
+  导出，wasm-bindgen 不支持结构体参数 → 其 14 扁平参是冻结 ABI，**不动签名**。
+- **红灯契约先行**：`src/__tests__/text_run_params_object.test.ts` 5 例
+  （core ≤4 参 / draw_text_run ≤2 参 / 两处无 too_many_arguments / spec 含 12
+  字段 / wasm 导出仍 14 扁平参且保留 allow）。**实现前 4 红 1 绿 → 5/5 绿**。
+  （首版 helper 把 Rust 尾逗号当参数，修 helper 后红态正确。）
+- **最小实现**：新增 `pub(crate) struct TextRunDrawSpec<'a>`；core 15→4 参、
+  `draw_text_run` 13→2 参（`pub`→`pub(crate)` 修 private-interface 警告）；6 个
+  调用点改结构体字面量；wasm 导出内部组装 spec、签名不变。
+- **行为等价性**：字段逐一同源搬运，函数体除顶部解构零改动；`pkg/*.d.ts` 的
+  `render_run_standalone` 签名逐字未变（构建后核对）。
+- **门禁**：core **284** / clippy 双目标 0 warning / wasm 契约 **29** /
+  vitest **254**（249+5）/ tsc 0 / TS 构建 0 / **E2E editor_bugs 1/1 +
+  zoom glob 12/12**（reknock 墙钟假失败 + TEMP 累积 27 个 scoped_dir，
+  清理后全绿，§四/§六）。
+- **工作区外部改动**：rag-ingest 在制品仍未触碰、未提交；仅提交本循环的
+  `canvas/{draw,renderer,mod}.rs` + `canvas_overlay.rs` + `canvas/{vector,page}.rs`
+  + 新哨兵 + ADR-0048 + 审计报告 §C1 + 本条目。
+- **下一循环候选**：B1 `createEditorHost`（divergent change，高风险，需独立
+  行为契约）、B3 vector_host 双 observe（判定观察）、D scheduler/workflow
+  改名（涉 core 多处引用）。
+
 ## 会话 2026-10-18（三）— 清退重复 bbox 助手（ADR-0047）
 
 - **立项**：承接同日审计 §C2（Fowler Duplicated Code）——`bbox_width` /

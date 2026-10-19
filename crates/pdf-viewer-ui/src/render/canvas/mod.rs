@@ -37,4 +37,5 @@ pub struct CanvasRenderer {
 
 // Re-exports for existing import paths.
 pub(crate) use draw::draw_text_run_core;
+pub(crate) use draw::TextRunDrawSpec;
 pub use draw::{render_run_standalone, TextMetricsSnapshot};

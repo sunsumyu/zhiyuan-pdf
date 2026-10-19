@@ -15,9 +15,33 @@ pub struct TextMetricsSnapshot {
     pub _descent: f32,
 }
 
+/// Everything needed to draw one text run, grouped out of the old 12-parameter
+/// positional list (audit §C1, Fowler Data Clumps). The clumps were:
+///
+/// - content:  `text`
+/// - placement: `x`, `baseline_y`, `font_size`, `scale_x`
+/// - style:    `color`, `font_name`, `font_weight`, `font_style`, `is_underline`
+/// - paint:    `render_mode`, `char_origins`
+///
+/// Borrowed fields keep the previous zero-copy call sites.
+pub(crate) struct TextRunDrawSpec<'a> {
+    pub text: &'a str,
+    pub x: f32,
+    pub baseline_y: f32,
+    pub font_size: f32,
+    pub scale_x: f32,
+    pub color: &'a str,
+    pub font_name: &'a str,
+    pub font_weight: &'a str,
+    pub font_style: &'a str,
+    pub is_underline: bool,
+    pub render_mode: i32,
+    pub char_origins: Option<&'a [f32]>,
+}
+
 /// Standalone WASM entry point — renders a single text run at page space coords.
-// Canvas primitives arrive individually by design; grouping them into a
-// params struct would hurt the direct mapping to the 2D context API.
+// Canvas primitives arrive individually by design: wasm_bindgen cannot take a
+// struct parameter, so this export keeps its flat list and builds a spec.
 #[allow(clippy::too_many_arguments)]
 #[wasm_bindgen]
 pub fn render_run_standalone(
@@ -39,18 +63,20 @@ pub fn render_run_standalone(
     draw_text_run_core(
         &ctx,
         dpr,
-        &text,
-        x,
-        baseline_y,
-        font_size,
-        &color,
-        &font_name,
-        &font_weight,
-        &font_style,
-        is_underline,
-        scale_x,
-        render_mode,
-        char_origins.as_deref(),
+        TextRunDrawSpec {
+            text: &text,
+            x,
+            baseline_y,
+            font_size,
+            scale_x,
+            color: &color,
+            font_name: &font_name,
+            font_weight: &font_weight,
+            font_style: &font_style,
+            is_underline,
+            render_mode,
+            char_origins: char_origins.as_deref(),
+        },
         CoordinateMode::PageSpace,
     );
 }
@@ -58,24 +84,26 @@ pub fn render_run_standalone(
 /// Core text run renderer — shared by render_run_standalone and
 /// CanvasRenderer::draw_text_run. Renders text with optional per-glyph
 /// origins (for precise kerning) and underline.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_text_run_core(
     ctx: &CanvasRenderingContext2d,
     dpr: f32,
-    text: &str,
-    x: f32,
-    baseline_y: f32,
-    font_size: f32,
-    color: &str,
-    font_name: &str,
-    font_weight: &str,
-    font_style: &str,
-    is_underline: bool,
-    scale_x: f32,
-    render_mode: i32,
-    char_origins: Option<&[f32]>,
+    spec: TextRunDrawSpec<'_>,
     coordinate_mode: CoordinateMode,
 ) {
+    let TextRunDrawSpec {
+        text,
+        x,
+        baseline_y,
+        font_size,
+        scale_x,
+        color,
+        font_name,
+        font_weight,
+        font_style,
+        is_underline,
+        render_mode,
+        char_origins,
+    } = spec;
     if render_mode == 3 {
         return;
     }

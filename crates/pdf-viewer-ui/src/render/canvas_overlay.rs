@@ -7,7 +7,7 @@ use crate::editor::paragraph_overlay::ParagraphRenderOverlay;
 use pdf_viewer_core::edit::replacement_region::paragraph_replacement_region;
 use crate::editor::session::ActiveEditorTarget;
 use crate::editor::text_geometry::measure_editor_layout_text_width as measure_editor_layout_text_width_shared;
-use crate::render::canvas::{draw_text_run_core, CanvasRenderer, CoordinateMode};
+use crate::render::canvas::{draw_text_run_core, CanvasRenderer, CoordinateMode, TextRunDrawSpec};
 use pdf_viewer_core::models::{VectorPageModel, VisualMarkerContent};
 pub(crate) fn path_bbox_summary(
     path: &pdf_viewer_core::models::VectorPathObject,
@@ -105,22 +105,20 @@ fn draw_editor_marker_page(
                     draw_text_run_core(
                         &renderer.ctx,
                         renderer.dpr,
-                        override_text,
-                        run.origin_x,
-                        run.origin_y,
-                        run.style.font_size,
-                        &run.style.color,
-                        &run.style.font_name,
-                        if run.style.is_bold { "bold" } else { "normal" },
-                        if run.style.is_italic {
-                            "italic"
-                        } else {
-                            "normal"
+                        TextRunDrawSpec {
+                            text: override_text,
+                            x: run.origin_x,
+                            baseline_y: run.origin_y,
+                            font_size: run.style.font_size,
+                            scale_x: run.style.scale_x,
+                            color: &run.style.color,
+                            font_name: &run.style.font_name,
+                            font_weight: if run.style.is_bold { "bold" } else { "normal" },
+                            font_style: if run.style.is_italic { "italic" } else { "normal" },
+                            is_underline: false,
+                            render_mode: 0,
+                            char_origins: None,
                         },
-                        false,
-                        run.style.scale_x,
-                        0,
-                        None,
                         CoordinateMode::PageSpace,
                     );
                 }
@@ -130,25 +128,23 @@ fn draw_editor_marker_page(
                 draw_text_run_core(
                     &renderer.ctx,
                     renderer.dpr,
-                    &run.text,
-                    run.origin_x,
-                    run.origin_y,
-                    run.style.font_size,
-                    &run.style.color,
-                    &run.style.font_name,
-                    if run.style.is_bold { "bold" } else { "normal" },
-                    if run.style.is_italic {
-                        "italic"
-                    } else {
-                        "normal"
-                    },
-                    false,
-                    run.style.scale_x,
-                    0,
-                    if run.char_origins.is_empty() {
-                        None
-                    } else {
-                        Some(&run.char_origins)
+                    TextRunDrawSpec {
+                        text: &run.text,
+                        x: run.origin_x,
+                        baseline_y: run.origin_y,
+                        font_size: run.style.font_size,
+                        scale_x: run.style.scale_x,
+                        color: &run.style.color,
+                        font_name: &run.style.font_name,
+                        font_weight: if run.style.is_bold { "bold" } else { "normal" },
+                        font_style: if run.style.is_italic { "italic" } else { "normal" },
+                        is_underline: false,
+                        render_mode: 0,
+                        char_origins: if run.char_origins.is_empty() {
+                            None
+                        } else {
+                            Some(&run.char_origins)
+                        },
                     },
                     CoordinateMode::PageSpace,
                 );
@@ -165,22 +161,20 @@ fn draw_editor_marker_page(
         draw_text_run_core(
             &renderer.ctx,
             renderer.dpr,
-            override_text,
-            active_target.scene.body_session.anchor_bbox.left,
-            run.origin_y,
-            run.style.font_size,
-            &run.style.color,
-            &run.style.font_name,
-            if run.style.is_bold { "bold" } else { "normal" },
-            if run.style.is_italic {
-                "italic"
-            } else {
-                "normal"
+            TextRunDrawSpec {
+                text: override_text,
+                x: active_target.scene.body_session.anchor_bbox.left,
+                baseline_y: run.origin_y,
+                font_size: run.style.font_size,
+                scale_x: run.style.scale_x,
+                color: &run.style.color,
+                font_name: &run.style.font_name,
+                font_weight: if run.style.is_bold { "bold" } else { "normal" },
+                font_style: if run.style.is_italic { "italic" } else { "normal" },
+                is_underline: false,
+                render_mode: 0,
+                char_origins: None,
             },
-            false,
-            run.style.scale_x,
-            0,
-            None,
             CoordinateMode::PageSpace,
         );
     }
@@ -396,28 +390,24 @@ pub(crate) fn draw_persisted_paragraph_overlay_page(
         let baseline_y = session.anchor_bbox.top + line.baseline_y;
         for run in line.runs.iter() {
             let run_x = session.anchor_bbox.left + line.offset_x + run.origin_x;
-            renderer.draw_text_run(
-                &run.text,
-                run_x,
+            renderer.draw_text_run(TextRunDrawSpec {
+                text: &run.text,
+                x: run_x,
                 baseline_y,
-                run.style.font_size,
-                &run.style.color,
-                &run.style.font_name,
-                if run.style.is_bold { "bold" } else { "normal" },
-                if run.style.is_italic {
-                    "italic"
-                } else {
-                    "normal"
-                },
-                false,
-                run.style.scale_x,
-                0,
-                if run.char_origins.is_empty() {
+                font_size: run.style.font_size,
+                scale_x: run.style.scale_x,
+                color: &run.style.color,
+                font_name: &run.style.font_name,
+                font_weight: if run.style.is_bold { "bold" } else { "normal" },
+                font_style: if run.style.is_italic { "italic" } else { "normal" },
+                is_underline: false,
+                render_mode: 0,
+                char_origins: if run.char_origins.is_empty() {
                     None
                 } else {
                     Some(&run.char_origins)
                 },
-            );
+            });
         }
     }
 }

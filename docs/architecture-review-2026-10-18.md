@@ -193,3 +193,19 @@ B2/C3（判定不做）、C1（渲染像素，需独立契约）、C2/D（收益
 - **仍未处置**：B1 `createEditorHost`（设计变更，需独立行为契约）、B3
   vector_host 双 observe（判定观察）、C1 `draw_text_run` 12 参 Data Clumps
   （触及渲染像素，需行为契约）、D scheduler/workflow 改名（涉 core 多处引用）。
+
+### C1 已兑现（2026-10-18，ADR-0048）
+
+- **C1 `draw_text_run` 12 参 Data Clumps**：新增 `TextRunDrawSpec` 参数对象，
+  `draw_text_run_core` **15→4 参**、`CanvasRenderer::draw_text_run` **13→2 参**，
+  两处 `#[allow(clippy::too_many_arguments)]` 删除；6 个调用点改结构体字面量。
+- **wasm 边界冻结**：`render_run_standalone` 是 `#[wasm_bindgen]` 导出，
+  wasm-bindgen 不支持结构体参数 → 签名保持 14 扁平参，内部组装 spec
+  （`pkg/pdf_viewer_ui.d.ts` 逐字未变，构建后核对）。
+- 哨兵 `text_run_params_object.test.ts`（5 例，红→绿）。
+- **门禁**：core 284 / clippy 双目标 0 / wasm 契约 29 / vitest 254 / tsc 0 /
+  TS 构建 0 / E2E editor_bugs 1/1 + zoom glob 12/12（reknock 墙钟假失败 +
+  TEMP 累积，清理后全绿）。
+- **仍未处置**：B1 `createEditorHost`（设计变更，需独立行为契约）、B3
+  vector_host 双 observe（判定观察）、D scheduler/workflow 改名（涉 core 多处
+  引用，收益小）。
