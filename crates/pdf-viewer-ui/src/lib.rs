@@ -21,7 +21,6 @@ pub mod viewer;
 pub mod zoom;
 
 pub mod bridge;
-pub mod projection_workflow;
 
 // All legacy `pub use ... as ..._workflow` aliases were removed in Phase 3.
 // New code uses canonical paths (e.g. `crate::editor::session`).

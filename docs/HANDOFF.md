@@ -4,6 +4,48 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-28 — 纯化 core 持久层并清退断裂质量状态机与死模块（ADR-0049）
+
+- **立项**：用户要求重新评估构建质量、功能/模块/状态边界清晰度、Matt Pocock 原则
+  （`codebase-design` / `improve-codebase-architecture` / `domain-modeling`）与设计
+  原则（`AGENTS.md`）符合度。可视化架构报告输出于
+  `D:\tmp\architecture-review-2026-10-28.html`（5 个深化候选 + 哨兵修复）。本轮
+  执行 **Candidate 1 + Candidate 5**（ADR-0049）。
+- **取证**：
+  1. `core/src/persistence/patch_store.rs` 含 `lazy_static! GLOBAL_PATCH_STATE:
+     RwLock<GlobalPatchState>`，与 `ui/src/ui_state_store.rs` 的真实补丁所有者重复
+     且全仓 0 外部调用；同时含翻页交互判断 `should_prefetch_page` /
+     `build_pagination_commands`，违反 `AGENTS.md` §二（core 纯计算边界）。
+  2. 4 个死模块（共 533 行）被 `pub mod` 隐藏：`core/src/persistence/history_store.rs`
+     （含第 2 个 `lazy_static! GLOBAL_HISTORY_STATE`）、`core/src/persistence/engine.rs`、
+     `core/src/geometry/reflow_engine.rs`、`ui/src/projection_workflow.rs`。
+  3. `ui/src/render/wasm_facade.rs` 的 `facade_start_quality_animation` /
+     `facade_update_quality` / `facade_get_quality` 各自声明了**函数级局部**
+     `thread_local! { static QUALITY_SM }`（互不共享状态，写 #1、推 #2、读 #3），
+     且 6 个 `renderFacade*Quality*` 导出全仓 0 调用。
+  4. `src/__tests__/zoom_wasm_binary.test.ts` 使用墙钟 `Date.now() - mtimeMs < 1h`
+     断言，导致未改 Rust 代码时静置 1 小时后必红。
+  5. 清理 2 个未跟踪的嵌套残留构建目录（`crates/pdf-viewer-ui/crates/pdf-viewer-ui/pkg/`
+     与 `crates/pdf-viewer-ui/src/wasm/pkg/`）。
+- **红灯契约先行**：`src/__tests__/core_purity_and_dead_facade_retirement.test.ts`
+  4 例（`patch_store` 无全局锁与交互函数 / 4 个死模块物理清退 / `wasm_facade` 无
+  `QUALITY_SM` 与 6 个死导出 / `core` `persistence`+`geometry` 零同步原语）。
+  **实现前 3 红 1 绿 → 实现后 4/4 绿**。
+- **最小实现**：`git rm` 4 个死模块；纯化 `patch_store.rs` 并补纯单测
+  `pure_patch_state_transitions_apply_capture_and_remove`；删 `wasm_facade.rs` 6 个
+  `renderFacade*Quality*` 导出；将 `zoom_wasm_binary.test.ts` 改为对比
+  `crates/pdf-viewer-core` 与 `crates/pdf-viewer-ui` 下全部 `.rs` / `Cargo.toml`
+  的最新修改时间。
+- **门禁**：core **285**（284+1）/ standalone lib **146** / clippy 双目标 **0 warning** /
+  wasm 契约 **29** / vitest **48 文件 259 例**（254+4+1）/ tsc 0 / TS 构建 0。
+- **工作区外部改动**：`rag-ingest` 在制品（`Cargo.toml`、`Cargo.lock`、
+  `crates/pdf-viewer-core/src/lib.rs`、`crates/pdf-viewer-core/src/rag/`、
+  `crates/rag-ingest/`、`docs/adr/0043-pdf-rag-ingest-pipeline.md`）仍未触碰。
+- **下一循环候选**：Candidate 2（合并编辑器双状态机 `editor_store` + `session.rs` +
+  `host_runtime.rs`，修复翻页漏重置 `SESSION_STATE`）、Candidate 3（合并双查找状态机
+  `find_store` + `host_find_store`）、Candidate 4（收敛 `EditorSession` 22 个
+  `NotImplemented` 浅直通接口）。
+
 ## 会话 2026-10-18（四）— 文本绘制接口参数对象化（ADR-0048）
 
 - **立项**：承接同日审计 §C1（Fowler Data Clumps + 接口过宽）——
@@ -119,6 +161,29 @@
 - **下一循环候选**：审计 §B1 `editor/index.ts` `createEditorHost`（671 行
   divergent change，需先补契约再拆）；§B3 vector_host 双 observe；§C2 bbox
   助手三处重复。
+
+## 会话 2026-10-15 — PDF → RAG 入库管线（ADR-0043）
+
+- **立项**：用户问「如何把 pdf 读入 rag 库」。勘察确认全仓无 RAG/向量/embedding
+  实现；但抽取层现成（`build_page_region_context` → `PageRegionContextOutput`，
+  带坐标/字号/样式）。定为：core 加纯计算切块 + 独立 `rag-ingest` bin。
+- **与上轮的关系**：ADR-0042 记录的「外部未提交改动」（根 `Cargo.toml` +
+  `core/lib.rs` 被改、未跟踪 `crates/rag-ingest/`、`core/src/rag/`）即**本任务
+  在制品**；上轮按纪律未触碰。本轮完成并显式提交。
+- **红灯契约先行**：`core/src/rag/chunker.rs` 先写 5 例契约 + `todo!()` 骨架，
+  **实现前 5/5 红 → 实现后 5/5 绿**。
+- **最小实现**：`chunker.rs`（`Chunk` + `ChunkOptions` + `median_font_size`，
+  句末断句、超长硬切、不丢字符）；`rag-ingest`（`extract`/`embed`/`store`/`main`）。
+- **依赖洁癖**：初版 `remote` feature 引入 `reqwest` → `Cargo.lock` +503 行
+  （`aws-lc-sys`/`cmake`/`quinn`…）。**改回纯 `Embedder` trait + 本地
+  `HashEmbedder`**，锁文件仅 +11 行（只多 `rag-ingest`）。
+- **门禁**：core **284**（279+5）/ `cargo test -p rag-ingest` 6/6 / clippy
+  (`-p pdf-viewer-core -p rag-ingest`, native) 0 warning / core `--target
+  wasm32` 0 warning。端到端冒烟：`sample.pdf`→1 chunk、`multipage.pdf`→4 chunk，
+  查询 "page 3" 命中 Page 3 居首。
+- **下一循环候选**：① `extract.rs` 改接 `build_page_region_context` 以启用标题
+  检测；② 存储层换 ANN（sqlite-vec/LanceDB）；③ 接真实 embedding + 问答拼
+  prompt（复用 `resume_ai_client` 的 key 管理）。
 
 ## 会话 2026-10-15（第二批结构项）— 拆 frame plan builder（ADR-0044）
 
@@ -1147,8 +1212,9 @@ dev-server 模式稳。
 - **改 Rust 后必须重建两个产物再跑 E2E**：`npm run wasm:pdf-viewer-ui`
   + `npm run e2e:build`。pkg 与 target/debug 都不在 git 内，否则 E2E 跑的
   是旧二进制（曾据此被误导过一次）。
-- `zoom_wasm_binary.test.ts` 断言 wasm 文件 mtime < 1 小时，改 Rust 后
-  不重建会失败——属预期，不是回归。
+- `zoom_wasm_binary.test.ts` 断言 `pdf_viewer_ui_bg.wasm` 的 `mtimeMs` 不早于
+  `crates/pdf-viewer-core` 与 `crates/pdf-viewer-ui` 下任何 `.rs` / `Cargo.toml`
+  源文件（ADR-0049），改 Rust 后不重建会失败——属预期，不是回归。
 - `cargo fmt` 会顺带改动两个无关文件（`layout_engine.rs`、
   `editor_api/mod.rs` 的 import 排序），提交前需 `git checkout --` 还原。
 - **E2E 并发 4 worker，偶发假失败**：同一 spec 重跑即过。判定失败前先

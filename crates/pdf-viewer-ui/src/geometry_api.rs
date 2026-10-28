@@ -7,11 +7,8 @@
 //!   transformContentClientToPageSpace / transformContentPageToClientSpace
 //!   transformPageToRawSpace / transformRawToPageSpace
 //!
-//! This project's equivalent logic was scattered across
-//! `projection_workflow.rs` (internal helpers, no WASM surface) and
-//! hand-rolled math in the TS bridge. `GeometryApi` consolidates them
-//! into a single discoverable handle with the same three coordinate
-//! spaces:
+//! This project's coordinate transform logic is consolidated here
+//! into a single discoverable handle with three coordinate spaces:
 //!
 //!   **Client** — browser DOM pixels (`getBoundingClientRect` coords)
 //!   **Page**   — PDF page CSS pixels, Y-Down, zoom-applied

@@ -194,80 +194,6 @@ pub fn facade_tile_stats() -> JsValue {
     with_tile_manager(|mgr| to_value(&mgr.stats()).unwrap_or(JsValue::NULL))
 }
 
-// ─── Progressive Quality Rendering (ADR-0004) ────────────────────────────────
-
-/// Start animation quality state machine (reset to Low quality)
-#[wasm_bindgen(js_name = "renderFacadeStartQualityAnimation")]
-pub fn facade_start_quality_animation() {
-    use pdf_viewer_core::render::quality::QualityStateMachine;
-    use std::cell::RefCell;
-
-    thread_local! {
-        static QUALITY_SM: RefCell<QualityStateMachine> = RefCell::new(QualityStateMachine::new());
-    }
-
-    QUALITY_SM.with(|sm| {
-        sm.borrow_mut().start_animation();
-    });
-}
-
-/// Update quality based on animation state
-#[wasm_bindgen(js_name = "renderFacadeUpdateQuality")]
-pub fn facade_update_quality(is_animating: bool, settled: bool) -> u32 {
-    use pdf_viewer_core::render::quality::QualityStateMachine;
-    use std::cell::RefCell;
-
-    thread_local! {
-        static QUALITY_SM: RefCell<QualityStateMachine> = RefCell::new(QualityStateMachine::new());
-    }
-
-    QUALITY_SM.with(|sm| {
-        let quality = sm.borrow_mut().update(is_animating, settled);
-        quality as u32
-    })
-}
-
-/// Get current quality level
-#[wasm_bindgen(js_name = "renderFacadeGetQuality")]
-pub fn facade_get_quality() -> u32 {
-    use pdf_viewer_core::render::quality::QualityStateMachine;
-    use std::cell::RefCell;
-
-    thread_local! {
-        static QUALITY_SM: RefCell<QualityStateMachine> = RefCell::new(QualityStateMachine::new());
-    }
-
-    QUALITY_SM.with(|sm| sm.borrow().current() as u32)
-}
-
-/// Get quality DPI multiplier
-#[wasm_bindgen(js_name = "renderFacadeGetQualityDpi")]
-pub fn facade_get_quality_dpi(quality: u32) -> f32 {
-    use pdf_viewer_core::render::quality::RenderQuality;
-
-    let q = match quality {
-        0 => RenderQuality::Low,
-        1 => RenderQuality::Medium,
-        2 => RenderQuality::High,
-        _ => RenderQuality::Medium,
-    };
-    q.dpi_multiplier()
-}
-
-/// Get quality budget in milliseconds
-#[wasm_bindgen(js_name = "renderFacadeGetQualityBudget")]
-pub fn facade_get_quality_budget(quality: u32) -> f64 {
-    use pdf_viewer_core::render::quality::RenderQuality;
-
-    let q = match quality {
-        0 => RenderQuality::Low,
-        1 => RenderQuality::Medium,
-        2 => RenderQuality::High,
-        _ => RenderQuality::Medium,
-    };
-    q.budget_ms()
-}
-
 // ─── Stubs ───────────────────────────────────────────────────────────────────
 
 /// Reserved: render the current page off-screen and return a PNG buffer.
@@ -280,12 +206,6 @@ pub fn facade_snapshot_png(_dpi: f32) -> JsValue {
 #[wasm_bindgen(js_name = "renderFacadePrewarmCache")]
 pub fn facade_prewarm_cache(_page_index: u16) -> JsValue {
     stub("render.prewarmCache")
-}
-
-/// Reserved: configure rendering quality presets (draft / normal / high).
-#[wasm_bindgen(js_name = "renderFacadeSetQuality")]
-pub fn facade_set_quality(_preset: String) -> JsValue {
-    stub("render.setQuality")
 }
 
 /// Reserved: enable/disable debug overlay (tile boundaries, frame tokens).
