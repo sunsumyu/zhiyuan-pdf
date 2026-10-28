@@ -130,6 +130,36 @@ export class PdfViewerAPI {
         });
     }
 
+    async goToPage(pageIndex: number): Promise<void> {
+        const pageCount = this.deps.readPageCount();
+        if (pageCount <= 0 || !Number.isFinite(pageIndex)) {
+            const currentPageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+            if (currentPageInput) {
+                currentPageInput.value = String(this.deps.readCurrentPage() + 1);
+            }
+            return;
+        }
+        const clampedPage = Math.max(0, Math.min(pageCount - 1, Math.floor(pageIndex)));
+        const nowMs = performance.now();
+        const decision = this.deps.requestPageTurn(clampedPage, 'jump', nowMs);
+        if (!decision.accepted) {
+            const currentPageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+            if (currentPageInput) {
+                currentPageInput.value = String(this.deps.readCurrentPage() + 1);
+            }
+            return;
+        }
+        this.deps.setCurrentPage(decision.targetPage);
+        const path = this.deps.readPath();
+        if (path && pageCount > 0) {
+            this.deps.prefetchAdjacentPreviews(path, decision.targetPage, pageCount);
+        }
+        await this.deps.renderScheduler.requestRender('navigation', 'navigation', {
+            pageTurnId: decision.pageTurnId,
+            targetPage: decision.targetPage,
+        });
+    }
+
     // === Zoom ===
 
     async setZoom(val: string): Promise<void> {
@@ -141,6 +171,12 @@ export class PdfViewerAPI {
         if (result?.changed) {
             await this.deps.renderCurrentPage();
         }
+    }
+
+    async stepZoom(delta: number): Promise<void> {
+        const currentZoom = this.deps.readTargetZoom();
+        const nextZoom = this.deps.clampZoom(Math.round((currentZoom + delta) * 100) / 100);
+        await this.setZoom(String(nextZoom));
     }
 
     // === Edit Operations ===
@@ -202,9 +238,20 @@ export class PdfViewerAPI {
         }
     }
 
+    async exitTextEditMode(): Promise<void> {
+        if (!this.deps.editorHost.isTextEditEnabled()) return;
+        await this.deps.editorHost.commitActiveEditor();
+        this.deps.editorHost.setTextEditEnabled(false);
+        this.deps.syncTextEditButton();
+        if (this.deps.readPath()) {
+            this.deps.editorHost.syncTargets(this.deps.readTargetZoom());
+        }
+    }
+
     // === Annotation ===
 
     async toggleAnnotation(): Promise<void> {
+        await this.exitTextEditMode();
         return this.deps.annotationController.toggle();
     }
 

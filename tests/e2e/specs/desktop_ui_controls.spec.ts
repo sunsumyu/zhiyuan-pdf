@@ -1,0 +1,254 @@
+/**
+ * Desktop UI controls E2E regression spec (ADR-0053).
+ *
+ * Verifies in the real Tauri WebView2 desktop window that all 7 previously
+ * broken toolbar/panel/find/zoom/sidebar/edit controls work end-to-end.
+ */
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const desktopUiPath = require('node:path') as typeof import('node:path');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const desktopUiHelpers = require('../helpers/app') as typeof import('../helpers/app');
+
+const desktopUiRepoRoot = desktopUiPath.resolve(__dirname, '..', '..', '..');
+const desktopUiFixturePath = desktopUiPath.join(
+    desktopUiRepoRoot,
+    'tests',
+    'e2e',
+    'fixtures',
+    'multipage.pdf',
+);
+
+describe('Desktop UI controls end-to-end wiring (ADR-0053)', () => {
+    before(async () => {
+        await desktopUiHelpers.waitForApp();
+        await desktopUiHelpers.loadFixturePdf(desktopUiFixturePath);
+    });
+
+    it('opens and closes AI panel via #pdf-ai-toggle-btn without encoding corruption', async () => {
+        const result = await browser.execute(() => {
+            const btn = document.getElementById('pdf-ai-toggle-btn') as HTMLButtonElement | null;
+            const panel = document.getElementById('pdf-ai-panel') as HTMLElement | null;
+            const scopeNote = document.getElementById('pdf-ai-doc-meta') as HTMLElement | null;
+            btn?.click();
+            const afterOpen = {
+                display: panel ? getComputedStyle(panel).display : 'missing',
+                scopeNoteText: scopeNote?.textContent ?? '',
+            };
+            btn?.click();
+            const afterClose = {
+                display: panel ? getComputedStyle(panel).display : 'missing',
+            };
+            return { afterOpen, afterClose };
+        });
+
+        if (result.afterOpen.display !== 'flex') {
+            throw new Error(`Expected #pdf-ai-panel display 'flex' after click, got '${result.afterOpen.display}'`);
+        }
+        if (result.afterOpen.scopeNoteText.includes('?') || !result.afterOpen.scopeNoteText.includes('第 1 /')) {
+            throw new Error(`Expected clean Chinese scope note, got '${result.afterOpen.scopeNoteText}'`);
+        }
+        if (result.afterClose.display !== 'none') {
+            throw new Error(`Expected #pdf-ai-panel display 'none' after second click, got '${result.afterClose.display}'`);
+        }
+    });
+
+    it('steps zoom smoothly via #pdf-zoom-in-btn and #pdf-zoom-out-btn without blank select or NaN reset', async () => {
+        const result = await browser.executeAsync((done) => {
+            const zoomIn = document.getElementById('pdf-zoom-in-btn') as HTMLButtonElement | null;
+            const zoomOut = document.getElementById('pdf-zoom-out-btn') as HTMLButtonElement | null;
+            const zoomSelect = document.getElementById('pdf-zoom-select') as HTMLSelectElement | null;
+
+            const steps: Array<{ value: string; selectedIndex: number; text: string }> = [];
+            const record = () => {
+                if (!zoomSelect) return;
+                steps.push({
+                    value: zoomSelect.value,
+                    selectedIndex: zoomSelect.selectedIndex,
+                    text: zoomSelect.options[zoomSelect.selectedIndex]?.textContent ?? '',
+                });
+            };
+
+            zoomIn?.click();
+            record();
+            zoomIn?.click();
+            record();
+            zoomIn?.click();
+            record();
+            zoomOut?.click();
+            record();
+
+            // Restore 100% zoom
+            zoomOut?.click();
+            zoomOut?.click();
+            done(steps);
+        }) as Array<{ value: string; selectedIndex: number; text: string }>;
+
+        if (result.length !== 4) {
+            throw new Error(`Expected 4 zoom step records, got ${JSON.stringify(result)}`);
+        }
+        if (result.some((step) => step.selectedIndex < 0 || step.value === '')) {
+            throw new Error(`Zoom select became blank during stepping: ${JSON.stringify(result)}`);
+        }
+        const texts = result.map((step) => step.text);
+        const expected = ['125%', '150%', '175%', '150%'];
+        if (JSON.stringify(texts) !== JSON.stringify(expected)) {
+            throw new Error(`Unexpected zoom progression: expected ${JSON.stringify(expected)}, got ${JSON.stringify(texts)}`);
+        }
+    });
+
+    it('navigates to typed page number via #pdf-current-page-input Enter and collapses sidebar cleanly', async () => {
+        await browser.execute(() => {
+            const pageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+            if (!pageInput) return;
+            pageInput.value = '3';
+            pageInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        });
+
+        await browser.waitUntil(
+            async () => {
+                const pageVal = await browser.execute(() => {
+                    const input = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+                    return input?.value ?? '';
+                });
+                return pageVal === '3';
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'Page input did not navigate to page 3' },
+        );
+
+        const sidebarState = await browser.execute(() => {
+            const toggleBtn = document.getElementById('pdf-sidebar-toggle-btn') as HTMLButtonElement | null;
+            const sidebar = document.getElementById('pdf-sidebar-left') as HTMLElement | null;
+            if (sidebar) sidebar.style.transition = 'none';
+            toggleBtn?.click();
+            const collapsed = {
+                hasClass: sidebar?.classList.contains('collapsed') ?? false,
+                width: sidebar ? getComputedStyle(sidebar).width : '',
+                overflow: sidebar ? getComputedStyle(sidebar).overflow : '',
+            };
+            toggleBtn?.click();
+            if (sidebar) sidebar.style.transition = '';
+            return collapsed;
+        });
+
+        if (!sidebarState.hasClass || sidebarState.width !== '0px' || sidebarState.overflow !== 'hidden') {
+            throw new Error(`Sidebar did not collapse cleanly: ${JSON.stringify(sidebarState)}`);
+        }
+
+        // Return to page 1
+        await browser.execute(() => {
+            const pageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+            if (!pageInput) return;
+            pageInput.value = '1';
+            pageInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        });
+    });
+
+    it('opens find bar, highlights matches in #pdf-search-overlay, and closes via #pdf-find-close-btn', async () => {
+        await browser.execute(() => {
+            const searchBtn = document.getElementById('pdf-search-btn') as HTMLButtonElement | null;
+            searchBtn?.click();
+            const findInput = document.getElementById('pdf-find-input') as HTMLInputElement | null;
+            if (findInput) {
+                findInput.value = 'Page';
+                findInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        });
+
+        await browser.waitUntil(
+            async () => {
+                const state = await browser.execute(() => {
+                    const results = document.getElementById('pdf-find-results')?.textContent ?? '';
+                    const overlayMatches = document.querySelectorAll('#pdf-search-overlay [data-search-match="1"]').length;
+                    return { results, overlayMatches };
+                });
+                return state.overlayMatches > 0 && state.results !== '0 / 0';
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'Find bar did not render search highlights in #pdf-search-overlay' },
+        );
+
+        const afterClose = await browser.execute(() => {
+            const closeBtn = document.getElementById('pdf-find-close-btn') as HTMLButtonElement | null;
+            closeBtn?.click();
+            const container = document.getElementById('pdf-find-container') as HTMLElement | null;
+            return container ? getComputedStyle(container).display : 'missing';
+        });
+
+        if (afterClose !== 'none') {
+            throw new Error(`Expected #pdf-find-container display 'none' after close click, got '${afterClose}'`);
+        }
+    });
+
+    it('enables #format-toolbar in text-edit mode and exits edit mode when clicking Select or Highlight', async () => {
+        await browser.execute(() => {
+            const addTextBtn = document.getElementById('pdf-add-text-btn') as HTMLButtonElement | null;
+            addTextBtn?.click();
+        });
+
+        await browser.waitUntil(
+            async () => {
+                const state = await browser.execute(() => {
+                    const toolbar = document.getElementById('format-toolbar') as HTMLElement | null;
+                    const paragraphs = document.querySelectorAll('[data-paragraph-id]').length;
+                    return {
+                        pointerEvents: toolbar?.style.pointerEvents ?? '',
+                        opacity: toolbar?.style.opacity ?? '',
+                        paragraphs,
+                    };
+                });
+                return state.pointerEvents === 'auto' && state.opacity === '1' && state.paragraphs > 0;
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'Text edit mode did not enable #format-toolbar or paragraph boxes' },
+        );
+
+        await browser.execute(() => {
+            const selectBtn = document.getElementById('pdf-select-mode-btn') as HTMLButtonElement | null;
+            selectBtn?.click();
+        });
+
+        await browser.waitUntil(
+            async () => {
+                const state = await browser.execute(() => {
+                    const toolbar = document.getElementById('format-toolbar') as HTMLElement | null;
+                    const paragraphs = document.querySelectorAll('[data-paragraph-id]').length;
+                    const addTextActive = document.getElementById('pdf-add-text-btn')?.classList.contains('active') ?? false;
+                    const selectActive = document.getElementById('pdf-select-mode-btn')?.classList.contains('active') ?? false;
+                    return {
+                        pointerEvents: toolbar?.style.pointerEvents ?? '',
+                        paragraphs,
+                        addTextActive,
+                        selectActive,
+                    };
+                });
+                return (
+                    state.pointerEvents === 'none' &&
+                    state.paragraphs === 0 &&
+                    !state.addTextActive &&
+                    state.selectActive
+                );
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'Clicking Select did not exit text-edit mode cleanly' },
+        );
+
+        // Also verify #pdf-highlight-btn toggles annotation target overlay without placeholder alert
+        await browser.execute(() => {
+            const highlightBtn = document.getElementById('pdf-highlight-btn') as HTMLButtonElement | null;
+            highlightBtn?.click();
+        });
+
+        await browser.waitUntil(
+            async () => {
+                const count = await browser.execute(() => {
+                    return document.querySelectorAll('#pdf-annotation-target-overlay [data-annotation-target-id]').length;
+                });
+                return count > 0;
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'Clicking #pdf-highlight-btn did not render annotation targets' },
+        );
+
+        // Turn highlight mode back off
+        await browser.execute(() => {
+            const highlightBtn = document.getElementById('pdf-highlight-btn') as HTMLButtonElement | null;
+            highlightBtn?.click();
+        });
+    });
+});

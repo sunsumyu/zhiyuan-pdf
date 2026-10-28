@@ -97,8 +97,28 @@ export function syncZoomSelect(zoomState: PdfZoomSnapshot): void {
 
 export function syncTextEditButton(active: boolean): void {
     const btn = document.getElementById('pdf-add-text-btn') as HTMLElement | null;
-    if (!btn) return;
-    setToolbarButtonActive(btn, active);
+    if (btn) {
+        setToolbarButtonActive(btn, active);
+    }
+    const selectBtn = document.getElementById('pdf-select-mode-btn') as HTMLElement | null;
+    const handBtn = document.getElementById('pdf-hand-mode-btn') as HTMLElement | null;
+    const highlightBtn = document.getElementById('pdf-highlight-btn') as HTMLElement | null;
+    if (active) {
+        if (selectBtn) setToolbarButtonActive(selectBtn, false);
+        if (handBtn) setToolbarButtonActive(handBtn, false);
+    } else {
+        const otherModeActive =
+            Boolean(handBtn?.classList.contains('active')) ||
+            Boolean(highlightBtn?.classList.contains('active'));
+        if (selectBtn && !otherModeActive) {
+            setToolbarButtonActive(selectBtn, true);
+        }
+    }
+    const formatToolbar = document.getElementById('format-toolbar') as HTMLElement | null;
+    if (formatToolbar) {
+        formatToolbar.style.opacity = active ? '1' : '0.5';
+        formatToolbar.style.pointerEvents = active ? 'auto' : 'none';
+    }
 }
 
 export function syncEditorFormatButtons(format: {

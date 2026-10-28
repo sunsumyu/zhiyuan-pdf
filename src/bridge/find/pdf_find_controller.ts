@@ -138,14 +138,14 @@ type FindNodes = {
 
 function getNodes(): FindNodes {
     return {
-        bar: document.getElementById('pdf-find-bar'),
+        bar: document.getElementById('pdf-find-bar') ?? document.getElementById('pdf-find-container'),
         input: document.getElementById('pdf-find-input') as HTMLInputElement | null,
         scope: document.getElementById('pdf-find-scope') as HTMLSelectElement | null,
-        count: document.getElementById('pdf-find-count'),
+        count: document.getElementById('pdf-find-count') ?? document.getElementById('pdf-find-results'),
         prev: document.getElementById('pdf-find-prev-btn') as HTMLButtonElement | null,
         next: document.getElementById('pdf-find-next-btn') as HTMLButtonElement | null,
         close: document.getElementById('pdf-find-close-btn') as HTMLButtonElement | null,
-        toggle: document.getElementById('pdf-find-toggle-btn') as HTMLButtonElement | null,
+        toggle: (document.getElementById('pdf-find-toggle-btn') ?? document.getElementById('pdf-search-btn')) as HTMLButtonElement | null,
         replaceInput: document.getElementById('pdf-find-replace-input') as HTMLInputElement | null,
         replaceCurrent: document.getElementById('pdf-find-replace-btn') as HTMLButtonElement | null,
         replaceAll: document.getElementById('pdf-find-replace-all-btn') as HTMLButtonElement | null,
@@ -410,6 +410,9 @@ export function createPdfFindController(deps: CreatePdfFindControllerDeps): PdfF
         const nodes = getNodes();
         nodes.input?.addEventListener('input', () => scheduleSearch());
         nodes.scope?.addEventListener('change', () => scheduleSearch());
+        nodes.prev?.addEventListener('click', () => { void prev(); });
+        nodes.next?.addEventListener('click', () => { void next(); });
+        nodes.close?.addEventListener('click', () => { close(); });
         nodes.replaceCurrent?.addEventListener('click', () => { void replaceCurrent(); });
         nodes.replaceAll?.addEventListener('click', () => { void replaceAll(); });
         nodes.input?.addEventListener('keydown', (event) => {

@@ -4,6 +4,29 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-29（三）— 桌面端实机 E2E 界面测试取证与 7 项 UI 接线缺陷修复（ADR-0053）
+
+- **立项**：承接用户指令「运行桌面端并进行界面测试，找出 bug」及确认「同意」，先通过 `npm run e2e:build` 构建桌面端 `target/debug/pdf-viewer-standalone.exe`，在真实 Tauri + WebView2 窗口中对所有工具栏/面板控件执行交互取证，定位并修复 7 项桌面端 UI 缺陷。
+- **取证（`docs/bug-postmortems/2026-10-29-desktop-ui-wiring-defects.md`）**：
+  1. `#pdf-ai-toggle-btn` 被 `src/main.ts` 与 `resume_ai_controller.ts` 双重绑定，同一次点击内先设为 `flex` 又被 `togglePanel()` 设回 `none`；且 `resume_ai_controller.ts:201` 中 `第` 字损坏为 `?`。
+  2. `#pdf-zoom-in-btn` / `#pdf-zoom-out-btn` 在 `src/main.ts` 中用 `.toFixed(2)`（如 `"1.50"`、`"1.75"`）覆写 `zoomSelect.value`，与选项值（`"1.5"` / `.toFixed(3)`）失配导致下拉框空白（`selectedIndex = -1`），再次点击 `parseFloat("") -> NaN` 重置回 `100%`。
+  3. `#pdf-find-container` 查找栏完全失效：`pdf_find_controller.ts` 查询旧 ID（`#pdf-find-bar`、`#pdf-find-count`），`ensureVectorCanvasHost` 未创建 `#pdf-search-overlay`，且 `prev`/`next`/`close` 未绑定点击事件。
+  4. `#format-toolbar` 初始 `opacity: 0.5; pointer-events: none` 从未在进入文本编辑模式时启用；点击 `Select` / `Hand` 未退出文本编辑模式。
+  5. `#pdf-current-page-input` 页码输入框未绑定 `Enter` / `change` 跳转事件。
+  6. `#pdf-highlight-btn` 仅弹出占位 `alert('Highlight tool coming soon.')`，未委派 `api()?.toggleAnnotation()`，且 `ensureVectorCanvasHost` 未创建 `#pdf-annotation-overlay` 与 `#pdf-annotation-target-overlay`。
+  7. `#pdf-sidebar-left` 缺少 `overflow: hidden`，折叠时子元素溢出。
+- **红灯契约先行**：`src/__tests__/desktop_ui_wiring_contract.test.ts` 5 例（修复前 5/5 全红，修复后 5/5 全绿）+ 实机 E2E 规格 `tests/e2e/specs/desktop_ui_controls.spec.ts` 5 例。
+- **最小实现**：
+  - `src/bridge/render/vector_canvas_host.ts`：在 `#pdf-page-container` 内创建 `#pdf-search-overlay`、`#pdf-annotation-overlay`、`#pdf-annotation-target-overlay`。
+  - `src/bridge/find/pdf_find_controller.ts`：对齐 `#pdf-find-container`、`#pdf-find-results`、`#pdf-search-btn` 并绑定 `prev`/`next`/`close` 点击事件。
+  - `src/bridge/ai/resume_ai_controller.ts`：移除重复 `toggleButton.onclick`，修复 `第 ${session.currentPage + 1} / ${session.pageCount} 页` 文案。
+  - `src/bridge/viewer/pdf_viewer_dom.ts` & `src/bridge/viewer/pdf_viewer_api.ts`：`syncTextEditButton` 联动 `#format-toolbar`；新增 `goToPage`、`stepZoom`、`exitTextEditMode`。
+  - `src/main.ts` & `src/index.css`：收口所有主工具栏/副工具栏/侧边栏事件委派与 `.pdf-sidebar-left.collapsed` 样式。
+- **门禁**：
+  - `npx vitest run src/__tests__/`：52 files / 275 passed
+  - `npm run build`：通过
+  - `npm run e2e:build` + `npm run e2e -- --spec "tests/e2e/specs/desktop_ui_controls.spec.ts"`：5 passed (WebView2 实机全绿)
+
 ## 会话 2026-10-29（二）— 收回 TS 侧 Review 状态与文本 Diff 至 Rust 并补齐 `EditorSession`（ADR-0052）
 
 - **立项**：承接用户追问「你有把 TS 侧的功能收回 Rust 侧吗」与架构深化审计 §Candidate 4，
@@ -1366,6 +1389,7 @@ npm run e2e -- --spec "tests/e2e/specs/zoom_*.spec.ts"
 | 0050 | `editor_store.rs` 与 `session.rs` 双编辑器状态机在翻页/重置时失步死锁 + `open_region` 顺序缺陷 → `EDITOR_MODE_STATE` 单一事实源派生 `SessionState` 与 `active_block_id` |
 | 0051 | `find_store.rs` + `host_find_store.rs` + `core/render/find_state.rs` 三份查找状态翻页清空/关文档泄漏 + `FindSession` 漏导出 4 个核心方法 → `find_store` 单一状态权威 + 补齐 `FindSession` 10 方法 + 清退 `controller_facade` 与 6 个死 `searchFacade*` 导出 |
 | 0052 | TS 侧滞留 Review 面板状态/过滤与 `resume_ai_diff_preview.ts` 分词/LCS diff + `ReviewSession` 缺失 `locate` 且 `accept`/`reject` 返回裸 `bool` + `EditorSession` 14 个 `NotImplemented` 桩 → 收回 Review 面板与文本 Diff 至 Rust、接入 `EditorSession` 8 个真实实现并清退 6 个死桩 |
+| 0053 | 桌面端 7 项 UI 接线缺陷（AI 按钮双监听器自关+乱码、缩放 `±` 按钮 `.toFixed(2)` 致下拉框空白与 `NaN` 重置、查找栏 DOM ID 失配与缺 `#pdf-search-overlay`、`#format-toolbar` 永久禁用与模式失步、页码输入无响应、高亮按钮占位弹窗、侧边栏折叠溢出）→ 单写者委派收口 + 查找/标注覆盖层宿主挂载 + WebView2 E2E 回归门禁 |
 
 更早（ADR 编号前）：2026-09-27 瓦片遮蔽根因（旧 zoom 瓦片盖住 canvas）→
 `docs/bug-postmortems/zoom-frame-analysis-2026-09-27.md`；2026-09-28 双重

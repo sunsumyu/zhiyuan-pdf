@@ -105,50 +105,53 @@ async function init() {
 
     // 5. Page Navigation
     document.getElementById('pdf-prev-page-btn')?.addEventListener('click', () => {
-        api()?.prevPage();
+        void api()?.prevPage();
     });
     document.getElementById('pdf-next-page-btn')?.addEventListener('click', () => {
-        api()?.nextPage();
+        void api()?.nextPage();
+    });
+    const currentPageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+    const commitPageInputJump = () => {
+        if (!currentPageInput) return;
+        const parsed = parseInt(currentPageInput.value, 10);
+        if (!Number.isFinite(parsed)) {
+            void api()?.goToPage(NaN);
+            return;
+        }
+        void api()?.goToPage(parsed - 1);
+    };
+    currentPageInput?.addEventListener('change', commitPageInputJump);
+    currentPageInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            commitPageInputJump();
+            currentPageInput.blur();
+        }
     });
 
     // 6. Zoom
     const zoomSelect = document.getElementById('pdf-zoom-select') as HTMLSelectElement;
     zoomSelect?.addEventListener('change', (e) => {
         const val = (e.target as HTMLSelectElement).value;
-        api()?.setZoom(val);
+        void api()?.setZoom(val);
     });
 
     document.getElementById('pdf-zoom-in-btn')?.addEventListener('click', () => {
-        const currentZoom = parseFloat(zoomSelect.value);
-        const nextZoom = (currentZoom + 0.25).toFixed(2);
-        api()?.setZoom(nextZoom);
-        zoomSelect.value = nextZoom;
+        void api()?.stepZoom(0.25);
     });
 
     document.getElementById('pdf-zoom-out-btn')?.addEventListener('click', () => {
-        const currentZoom = parseFloat(zoomSelect.value);
-        const nextZoom = Math.max(0.25, currentZoom - 0.25).toFixed(2);
-        api()?.setZoom(nextZoom);
-        zoomSelect.value = nextZoom;
+        void api()?.stepZoom(-0.25);
     });
 
     // 7. Search Toggle
     document.getElementById('pdf-search-btn')?.addEventListener('click', () => {
-        const findContainer = document.getElementById('pdf-find-container');
-        if (findContainer) {
-            findContainer.style.display = findContainer.style.display === 'none' ? 'flex' : 'none';
-            if (findContainer.style.display === 'flex') {
-                document.getElementById('pdf-find-input')?.focus();
-            }
-        }
+        api()?.toggleFind();
     });
 
     // 8. AI Assistant Toggle
     document.getElementById('pdf-ai-toggle-btn')?.addEventListener('click', () => {
-        const aiPanel = document.getElementById('pdf-ai-panel');
-        if (aiPanel) {
-            aiPanel.style.display = aiPanel.style.display === 'none' ? 'flex' : 'none';
-        }
+        api()?.toggleAiPanel();
     });
 
     // --- Sub-Toolbar (Editing Tools) ---
@@ -157,32 +160,32 @@ async function init() {
     document.getElementById('pdf-select-mode-btn')?.addEventListener('click', (e) => {
         document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
         (e.currentTarget as HTMLElement).classList.add('active');
+        void api()?.exitTextEditMode();
     });
 
     // Hand Tool
     document.getElementById('pdf-hand-mode-btn')?.addEventListener('click', (e) => {
         document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
         (e.currentTarget as HTMLElement).classList.add('active');
+        void api()?.exitTextEditMode();
     });
 
     // Add Text Mode
-    document.getElementById('pdf-add-text-btn')?.addEventListener('click', (e) => {
-        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-        (e.currentTarget as HTMLElement).classList.add('active');
-        api()?.toggleTextEditMode();
+    document.getElementById('pdf-add-text-btn')?.addEventListener('click', () => {
+        void api()?.toggleTextEditMode();
     });
 
-    // Draw / Highlight (Placeholders)
+    // Draw (Placeholder)
     document.getElementById('pdf-draw-btn')?.addEventListener('click', (e) => {
         document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
         (e.currentTarget as HTMLElement).classList.add('active');
+        void api()?.exitTextEditMode();
         alert('Drawing tool coming soon.');
     });
 
-    document.getElementById('pdf-highlight-btn')?.addEventListener('click', (e) => {
-        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-        (e.currentTarget as HTMLElement).classList.add('active');
-        alert('Highlight tool coming soon.');
+    // Highlight Annotation Mode
+    document.getElementById('pdf-highlight-btn')?.addEventListener('click', () => {
+        void api()?.toggleAnnotation();
     });
 
     // Formatting
@@ -198,13 +201,10 @@ async function init() {
     // --- Sidebar ---
     document.getElementById('pdf-sidebar-toggle-btn')?.addEventListener('click', () => {
         const sidebar = document.getElementById('pdf-sidebar-left');
-        const icon = document.querySelector('#pdf-sidebar-toggle-btn i');
         if (sidebar) {
-            const isCollapsed = sidebar.style.width === '0px';
-            sidebar.style.width = isCollapsed ? 'var(--sidebar-width)' : '0px';
-            sidebar.style.minWidth = isCollapsed ? 'var(--sidebar-width)' : '0px';
-            icon?.classList.toggle('fa-angle-left', !isCollapsed);
-            icon?.classList.toggle('fa-angle-right', isCollapsed);
+            const isCollapsed = sidebar.classList.toggle('collapsed');
+            sidebar.style.width = isCollapsed ? '0px' : 'var(--sidebar-width)';
+            sidebar.style.minWidth = isCollapsed ? '0px' : 'var(--sidebar-width)';
             // ADR-0014: this changes the scroll container's width — the cached
             // viewport geometry must be re-measured.
             invalidateViewportGeometry();

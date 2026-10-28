@@ -199,7 +199,7 @@ export function ensureVectorCanvasHost(): VectorHostRefs | null {
     if (!layer) {
         layer = document.createElement('div');
         layer.id = VECTOR_INTERACTION_LAYER_ID;
-        layer.style.cssText = 'position:absolute;inset:0;pointer-events:auto;z-index:12000;';
+        layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:12000;';
         container.appendChild(layer);
     }
 
@@ -211,11 +211,35 @@ export function ensureVectorCanvasHost(): VectorHostRefs | null {
         container.appendChild(textLayer);
     }
 
+    let searchOverlay = document.getElementById('pdf-search-overlay') as HTMLElement | null;
+    if (!searchOverlay) {
+        searchOverlay = document.createElement('div');
+        searchOverlay.id = 'pdf-search-overlay';
+        searchOverlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:11000;';
+        container.appendChild(searchOverlay);
+    }
+
+    let annotationOverlay = document.getElementById('pdf-annotation-overlay') as HTMLElement | null;
+    if (!annotationOverlay) {
+        annotationOverlay = document.createElement('div');
+        annotationOverlay.id = 'pdf-annotation-overlay';
+        annotationOverlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:11010;';
+        container.appendChild(annotationOverlay);
+    }
+
+    let annotationTargetOverlay = document.getElementById('pdf-annotation-target-overlay') as HTMLElement | null;
+    if (!annotationTargetOverlay) {
+        annotationTargetOverlay = document.createElement('div');
+        annotationTargetOverlay.id = 'pdf-annotation-target-overlay';
+        annotationTargetOverlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:11020;';
+        container.appendChild(annotationTargetOverlay);
+    }
+
     let root = document.getElementById(VECTOR_INTERACTION_ROOT_ID) as HTMLElement | null;
     if (!root) {
         root = document.createElement('div');
         root.id = VECTOR_INTERACTION_ROOT_ID;
-        root.style.cssText = 'position:absolute;inset:0;pointer-events:auto;z-index:12000;';
+        root.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:12000;';
         layer.appendChild(root);
     }
 

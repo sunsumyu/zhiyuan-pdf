@@ -138,7 +138,6 @@ class PdfResumeAiController implements ResumeAiController {
     }
 
     if (!this.initialized) {
-      toggleButton.onclick = () => this.togglePanel();
       closeButton.onclick = () => this.setPanelOpen(false);
       if (wideButton) {
         wideButton.onclick = () => {
@@ -198,7 +197,7 @@ class PdfResumeAiController implements ResumeAiController {
     const session = this.deps.getViewerSession();
     if (meta) {
       if (session.path) {
-        meta.textContent = `范围: ${formatScopeLabel(this.scope)} · ? ${session.currentPage + 1} / ${session.pageCount} 页`;
+        meta.textContent = `范围: ${formatScopeLabel(this.scope)} · 第 ${session.currentPage + 1} / ${session.pageCount} 页`;
       } else {
         meta.textContent = '当前没有打开 PDF';
       }
