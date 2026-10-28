@@ -51,11 +51,9 @@ pub enum FindScope {
 // ─── FindSessionState (Batch 2 sec 4) ────────────────────────────
 //
 // Explicit enum for the Find toolbar state machine, complementing the
-// `SessionState` enum on `EditorSession`. Unlike EditorSession — which
-// *stores* its state in a dedicated `Cell<SessionState>` because its
-// transitions guard re-entrant saves — Find's state is fully
-// **derivable** from already-stored data (`is_open` + `query` +
-// `matches`). Storing a redundant copy would invite drift, so we
+// `SessionState` enum on `EditorSession`. Like `EditorSession` (ADR-0050),
+// Find's state is fully **derivable** from already-stored data (`is_open` +
+// `query` + `matches`). Storing a redundant copy would invite drift, so we
 // compute the enum on demand via `derive()`.
 //
 // Semantics

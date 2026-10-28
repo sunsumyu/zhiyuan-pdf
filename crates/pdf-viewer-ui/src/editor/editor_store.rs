@@ -1,53 +1,47 @@
-use std::cell::{Cell, RefCell};
+#[cfg(target_arch = "wasm32")]
+use std::cell::RefCell;
 
 use crate::editor::editor_types::SessionState;
 
-// ── Thread-local state ──────────────────────────────────────────
+// ── Thread-local callback slots (§14.7) ─────────────────────────
+//
+// Authoritative editor state (`text_edit_enabled`, `active_paragraph_id`,
+// `live_state`) lives exclusively in `crate::editor::session::EDITOR_MODE_STATE`
+// (ADR-0050). `SessionState` and `active_block_id` are derived projections from
+// that single source of truth — matching `FindSessionState`, `ReviewSessionState`,
+// `ViewerSessionState`, and `ZoomSessionState`.
 
+#[cfg(target_arch = "wasm32")]
 thread_local! {
-    static SESSION_STATE: Cell<SessionState> = const { Cell::new(SessionState::Viewing) };
-    static ACTIVE_BLOCK_ID: RefCell<Option<String>> = const { RefCell::new(None) };
-
-    // ── §14.7 event callbacks ───────────────────────────────────
     // `STATE_CHANGE_CB` fires only on `SessionState` transitions.
     // `CHANGE_CB` fires on any session-relevant mutation (state OR active block).
     // Both are optional and replace any previously registered callback.
-    #[cfg(target_arch = "wasm32")]
     static STATE_CHANGE_CB: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
-    #[cfg(target_arch = "wasm32")]
     static CHANGE_CB: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
 }
 
-// ── Public accessors ────────────────────────────────────────────
+// ── Derived public accessors ────────────────────────────────────
 
 pub fn read_state() -> SessionState {
-    SESSION_STATE.with(|s| s.get())
-}
-
-pub fn set_state(state: SessionState) {
-    let prev = SESSION_STATE.with(|s| {
-        let p = s.get();
-        s.set(state);
-        p
-    });
-    if prev != state {
-        notify_state_change(state);
-    }
-    notify_change();
+    crate::editor::session::derive_session_state()
 }
 
 pub fn read_active_block_id() -> Option<String> {
-    ACTIVE_BLOCK_ID.with(|id| id.borrow().clone())
+    crate::editor::session::active_edit_paragraph_id()
 }
 
-pub fn set_active_block_id(block_id: Option<String>) {
-    let changed = ACTIVE_BLOCK_ID.with(|id| {
-        let mut slot = id.borrow_mut();
-        let differs = *slot != block_id;
-        *slot = block_id;
-        differs
-    });
-    if changed {
+/// Notify listeners after `EDITOR_MODE_STATE` has mutated and released its
+/// `RefMut` borrow (so re-entrant `readSnapshot()` inside JS callbacks cannot
+/// trigger a `RefCell` borrow panic).
+pub(crate) fn notify_transition(
+    prev_state: SessionState,
+    next_state: SessionState,
+    block_changed: bool,
+) {
+    if prev_state != next_state {
+        notify_state_change(next_state);
+        notify_change();
+    } else if block_changed {
         notify_change();
     }
 }
@@ -111,42 +105,6 @@ fn state_camel_case(state: SessionState) -> &'static str {
         SessionState::EditingBlock => "editingBlock",
         SessionState::Saving => "saving",
     }
-}
-
-// ── Transition helpers ──────────────────────────────────────────
-
-/// Viewing → Editing
-pub fn transition_to_editing() {
-    set_state(SessionState::Editing);
-}
-
-/// Editing → EditingBlock
-pub fn transition_to_editing_block(block_id: String) {
-    set_active_block_id(Some(block_id));
-    set_state(SessionState::EditingBlock);
-}
-
-/// EditingBlock → Viewing (close / commit / discard)
-pub fn transition_to_viewing() {
-    set_active_block_id(None);
-    set_state(SessionState::Viewing);
-}
-
-/// EditingBlock(A) → EditingBlock(B) (block switch)
-pub fn transition_switch_block(new_block_id: String) {
-    set_active_block_id(Some(new_block_id));
-    // state stays EditingBlock
-}
-
-/// EditingBlock → Saving
-pub fn transition_to_saving() {
-    set_state(SessionState::Saving);
-}
-
-/// Saving → Viewing (save complete)
-pub fn transition_save_complete() {
-    set_active_block_id(None);
-    set_state(SessionState::Viewing);
 }
 
 // ── guard_state! macro ──────────────────────────────────────────

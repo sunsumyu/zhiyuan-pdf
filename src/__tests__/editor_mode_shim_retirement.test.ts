@@ -71,7 +71,7 @@ describe('edge dead/shallow surfaces are retired (review §A1/A2/A3)', () => {
             'is_text_edit_enabled',
             'set_text_edit_enabled',
             'close_active_editor',
-            'set_active_edit_paragraph',
+            'open_paragraph_editor',
             'reset_editor_mode',
         ]) {
             expect(session).toMatch(new RegExp(`pub fn ${fn}\\b`));

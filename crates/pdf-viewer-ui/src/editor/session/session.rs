@@ -1,15 +1,16 @@
 use std::cell::RefCell;
 
-use pdf_viewer_core::edit::debug_trace::{
-    editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
-};
-use pdf_viewer_core::edit::engine_state::LiveEditorParagraphState;
+use crate::editor::editor_types::SessionState;
 use crate::editor::session::history::LocalEditHistory;
-use pdf_viewer_core::text::style_mapper::StyleMapper;
 use crate::ui_state_store::{
     current_paragraph_patch, current_paragraph_patch_text, current_patch_revision,
 };
 use crate::viewer::viewer_store::current_document_revision;
+use pdf_viewer_core::edit::debug_trace::{
+    editor_debug_field as dbg_field, record_editor_debug_event as dbg_event,
+};
+use pdf_viewer_core::edit::engine_state::LiveEditorParagraphState;
+use pdf_viewer_core::text::style_mapper::StyleMapper;
 use serde::{Deserialize, Serialize};
 
 // ActiveEditorTarget 数据结构已迁至 pdf_viewer_core::edit::active_target。
@@ -47,15 +48,36 @@ impl Default for EditorModeState {
     }
 }
 
+impl EditorModeState {
+    pub fn session_state(&self) -> SessionState {
+        if !self.text_edit_enabled {
+            SessionState::Viewing
+        } else if self.active_paragraph_id.is_some() {
+            SessionState::EditingBlock
+        } else {
+            SessionState::Editing
+        }
+    }
+}
+
 thread_local! {
     pub static EDITOR_MODE_STATE: RefCell<EditorModeState> =
         RefCell::new(EditorModeState::default());
 }
 
+pub fn derive_session_state() -> SessionState {
+    EDITOR_MODE_STATE.with(|mode| mode.borrow().session_state())
+}
+
 pub fn reset_editor_mode() {
-    EDITOR_MODE_STATE.with(|mode| {
-        *mode.borrow_mut() = EditorModeState::default();
+    let (prev_state, next_state, block_changed) = EDITOR_MODE_STATE.with(|mode| {
+        let mut mode = mode.borrow_mut();
+        let prev_state = mode.session_state();
+        let block_changed = mode.active_paragraph_id.is_some();
+        *mode = EditorModeState::default();
+        (prev_state, mode.session_state(), block_changed)
     });
+    crate::editor::editor_store::notify_transition(prev_state, next_state, block_changed);
 }
 
 pub fn is_text_edit_enabled() -> bool {
@@ -63,8 +85,10 @@ pub fn is_text_edit_enabled() -> bool {
 }
 
 pub fn set_text_edit_enabled(enabled: bool) {
-    EDITOR_MODE_STATE.with(|mode| {
+    let (prev_state, next_state, block_changed) = EDITOR_MODE_STATE.with(|mode| {
         let mut mode = mode.borrow_mut();
+        let prev_state = mode.session_state();
+        let had_active_block = mode.active_paragraph_id.is_some();
         mode.text_edit_enabled = enabled;
         if !enabled {
             // 不变量保护：到这一步 live_state 必须已经被上层 commit 过了
@@ -80,21 +104,14 @@ pub fn set_text_edit_enabled(enabled: bool) {
             mode.live_state = None;
             mode.history.clear();
         }
+        let block_changed = !enabled && had_active_block;
+        (prev_state, mode.session_state(), block_changed)
     });
+    crate::editor::editor_store::notify_transition(prev_state, next_state, block_changed);
 }
 
 pub fn active_edit_paragraph_id() -> Option<String> {
     EDITOR_MODE_STATE.with(|mode| mode.borrow().active_paragraph_id.clone())
-}
-
-pub fn set_active_edit_paragraph(paragraph_id: Option<String>) {
-    EDITOR_MODE_STATE.with(|mode| {
-        let mut mode = mode.borrow_mut();
-        mode.active_paragraph_id = paragraph_id;
-        if mode.active_paragraph_id.is_none() {
-            mode.live_state = None;
-        }
-    });
 }
 
 pub fn active_editor_state() -> Option<LiveEditorParagraphState> {
@@ -106,7 +123,7 @@ pub fn active_editor_target() -> Option<ActiveEditorTarget> {
 }
 
 pub fn open_paragraph_editor(paragraph_id: String, target: ActiveEditorTarget) -> bool {
-    EDITOR_MODE_STATE.with(|mode| {
+    let transition = EDITOR_MODE_STATE.with(|mode| {
         let mut mode = mode.borrow_mut();
         if !mode.text_edit_enabled {
             dbg_event(
@@ -114,8 +131,10 @@ pub fn open_paragraph_editor(paragraph_id: String, target: ActiveEditorTarget) -
                 "rejected-text-edit-disabled",
                 vec![dbg_field("paragraphId", &paragraph_id)],
             );
-            return false;
+            return None;
         }
+        let prev_state = mode.session_state();
+        let block_changed = mode.active_paragraph_id.as_deref() != Some(paragraph_id.as_str());
         let initial_caret = target.initial_body_caret_index();
         let source_text = target.source_body_text().to_string();
         let current_text = current_paragraph_patch_text(&paragraph_id);
@@ -186,17 +205,27 @@ pub fn open_paragraph_editor(paragraph_id: String, target: ActiveEditorTarget) -
                 ),
             ],
         );
+        Some((prev_state, mode.session_state(), block_changed))
+    });
+    if let Some((prev_state, next_state, block_changed)) = transition {
+        crate::editor::editor_store::notify_transition(prev_state, next_state, block_changed);
         true
-    })
+    } else {
+        false
+    }
 }
 
 pub fn close_active_editor() {
-    EDITOR_MODE_STATE.with(|mode| {
+    let (prev_state, next_state, block_changed) = EDITOR_MODE_STATE.with(|mode| {
         let mut mode = mode.borrow_mut();
+        let prev_state = mode.session_state();
+        let block_changed = mode.active_paragraph_id.is_some();
         mode.active_paragraph_id = None;
         mode.live_state = None;
         mode.history.clear();
+        (prev_state, mode.session_state(), block_changed)
     });
+    crate::editor::editor_store::notify_transition(prev_state, next_state, block_changed);
 }
 
 pub fn active_editor_draft_text() -> Option<String> {
@@ -404,13 +433,44 @@ pub fn render_scene_key() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::editor_store::{read_active_block_id, read_state};
 
     #[test]
-    fn starts_disabled() {
+    fn starts_disabled_and_syncs_derived_session_state() {
         reset_editor_mode();
         assert!(!is_text_edit_enabled());
+        assert_eq!(read_state(), SessionState::Viewing);
+        assert_eq!(read_active_block_id(), None);
 
         set_text_edit_enabled(true);
         assert!(is_text_edit_enabled());
+        assert_eq!(read_state(), SessionState::Editing);
+        assert_eq!(read_active_block_id(), None);
+
+        let target = ActiveEditorTarget {
+            paragraph_id: "p-1".to_string(),
+            ..Default::default()
+        };
+        assert!(open_paragraph_editor("p-1".to_string(), target));
+        assert_eq!(read_state(), SessionState::EditingBlock);
+        assert_eq!(read_active_block_id().as_deref(), Some("p-1"));
+
+        // Page-turn reset path (close_active_editor keeps edit mode enabled)
+        close_active_editor();
+        assert!(is_text_edit_enabled());
+        assert_eq!(read_state(), SessionState::Editing);
+        assert_eq!(read_active_block_id(), None);
+
+        // Full runtime reset path (reset_editor_mode returns to Viewing)
+        let target2 = ActiveEditorTarget {
+            paragraph_id: "p-2".to_string(),
+            ..Default::default()
+        };
+        assert!(open_paragraph_editor("p-2".to_string(), target2));
+        assert_eq!(read_state(), SessionState::EditingBlock);
+        reset_editor_mode();
+        assert!(!is_text_edit_enabled());
+        assert_eq!(read_state(), SessionState::Viewing);
+        assert_eq!(read_active_block_id(), None);
     }
 }

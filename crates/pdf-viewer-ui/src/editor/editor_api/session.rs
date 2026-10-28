@@ -25,11 +25,9 @@ impl EditorSession {
     pub fn begin(&self) -> JsValue {
         guard_state!(SessionState::Viewing, "begin");
 
-        // Enable edit mode in existing infrastructure
+        // Enable edit mode in authoritative session store (Viewing → Editing)
         use crate::editor::host_mode::set_text_edit_mode;
         let _mode_result = set_text_edit_mode(true);
-
-        editor_store::transition_to_editing();
 
         // Collect available text blocks
         let blocks = collect_text_blocks();
@@ -94,7 +92,7 @@ impl EditorSession {
             SessionState::EditingBlock => {
                 // Auto-commit current block before switching
                 self.commit_draft_internal();
-                editor_store::set_state(SessionState::Editing);
+                crate::editor::session::close_active_editor();
             }
             _ => {
                 return err_response(EditorError::InvalidState {
@@ -150,11 +148,12 @@ impl EditorSession {
                 .unwrap_or(0)
         };
 
-        editor_store::transition_to_editing_block(request.block_id.clone());
+        let resolved_block_id =
+            editor_store::read_active_block_id().unwrap_or(request.block_id);
 
         ok_response(
             OpenBlockResult {
-                block_id: request.block_id,
+                block_id: resolved_block_id,
                 caret_index: caret_index as u32,
                 draft_text: snapshot.draft_text.unwrap_or_default(),
             },
@@ -214,10 +213,7 @@ impl EditorSession {
         let frame_request = build_frame_request();
         let result = close_editor_tx(frame_request);
 
-        // close = close = back to Viewing
-        editor_store::transition_to_viewing();
-
-        // Also disable edit mode in old infrastructure
+        // Disable edit mode in authoritative session store (EditingBlock → Viewing)
         use crate::editor::host_mode::set_text_edit_mode;
         let _ = set_text_edit_mode(false);
 
@@ -258,8 +254,6 @@ impl EditorSession {
         finish_commit();
 
         // commit = done = back to Viewing
-        editor_store::transition_to_viewing();
-
         use crate::editor::host_mode::set_text_edit_mode;
         let _ = set_text_edit_mode(false);
 
@@ -285,7 +279,6 @@ impl EditorSession {
         if editor_store::read_state() == SessionState::EditingBlock {
             self.commit_draft_internal();
         }
-        editor_store::transition_to_viewing();
 
         use crate::editor::host_mode::set_text_edit_mode;
         let _ = set_text_edit_mode(false);
@@ -310,11 +303,9 @@ impl EditorSession {
             _ => {}
         }
 
-        // Close active editor if any
+        // Close active editor without committing and disable edit mode
         use crate::editor::session::close_active_editor;
         close_active_editor();
-
-        editor_store::transition_to_viewing();
 
         use crate::editor::host_mode::set_text_edit_mode;
         let _ = set_text_edit_mode(false);
@@ -449,16 +440,6 @@ impl EditorSession {
         use crate::editor::host_mode::set_text_edit_mode;
         let result = set_text_edit_mode(enabled);
 
-        // Sync our state machine
-        if enabled {
-            let current = editor_store::read_state();
-            if current == SessionState::Viewing {
-                editor_store::transition_to_editing();
-            }
-        } else {
-            editor_store::transition_to_viewing();
-        }
-
         ok_response(
             SetEditModeResult {
                 enabled: result.enabled,
@@ -520,7 +501,7 @@ impl EditorSession {
             SessionState::Viewing | SessionState::Editing => {}
             SessionState::EditingBlock => {
                 self.commit_draft_internal();
-                editor_store::set_state(SessionState::Editing);
+                crate::editor::session::close_active_editor();
             }
             _ => {
                 return err_response(EditorError::InvalidState {
@@ -544,6 +525,13 @@ impl EditorSession {
             Err(js) => return js,
         };
 
+        // Ensure edit mode is enabled before opening paragraph editor
+        use crate::editor::host_mode::set_text_edit_mode;
+        let was_enabled = crate::editor::session::is_text_edit_enabled();
+        if !was_enabled {
+            let _ = set_text_edit_mode(true);
+        }
+
         use crate::editor::orchestrator::render_transaction::open_region_editor_tx;
         let frame_request = build_frame_request();
         let result = open_region_editor_tx(
@@ -555,6 +543,9 @@ impl EditorSession {
         );
 
         if !result.changed {
+            if !was_enabled {
+                let _ = set_text_edit_mode(false);
+            }
             return err_response(EditorError::NotFound {
                 entity: "region".to_string(),
                 id: request.region_id,
@@ -572,11 +563,6 @@ impl EditorSession {
                 .map(|t| t.initial_caret_index)
                 .unwrap_or(0)
         };
-
-        // Ensure edit mode is on
-        use crate::editor::host_mode::set_text_edit_mode;
-        let _ = set_text_edit_mode(true);
-        editor_store::transition_to_editing_block(request.region_id);
 
         ok_response(
             OpenBlockResult {

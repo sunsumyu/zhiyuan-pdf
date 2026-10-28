@@ -4,6 +4,37 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-28（二）— 收敛编辑器双状态机为单一事实源（ADR-0050）
+
+- **立项**：承接同日深度架构体检 §Candidate 2——`crates/pdf-viewer-ui/src/editor/`
+  内 `editor_store.rs`（`SESSION_STATE: Cell<SessionState>`、`ACTIVE_BLOCK_ID`）与
+  `session.rs`（`EDITOR_MODE_STATE`）分别维护重叠状态；且 `viewer_controller.rs::reset_viewer_runtime`
+  在翻页（`set_page`）、切文档（`set_document`）、重置会话（`reset_session`）时只重置
+  `EDITOR_MODE_STATE` 而漏重置 `editor_store`，导致 `read_state()` 与 `read_active_block_id()`
+  卡在 `EditingBlock`、后续 `begin()` / `openBlock()` 互相拒绝进入死锁。
+- **取证**：
+  1. `FindSessionState`、`ReviewSessionState`、`ViewerSessionState`、`ZoomSessionState`
+     均从各自唯一事实源按需 `derive()`，唯独 `editor_store` 存储了冗余副本。
+  2. `editor_store` 的 `transition_to_saving` / `transition_save_complete` /
+     `transition_switch_block` 与 `session.rs` 的 `set_active_edit_paragraph` 全仓 0 调用。
+  3. `EditorSession::open_region` 在调用 `open_region_editor_tx` 之后才调用
+     `set_text_edit_mode(true)`，导致从 `Viewing` 态调用时因 `!mode.text_edit_enabled`
+     必败（`EditorError::NotFound`）。
+- **红灯契约先行**：`src/__tests__/editor_single_state_authority.test.ts` 3 例
+  （`editor_store.rs` 无冗余 `SESSION_STATE`/`ACTIVE_BLOCK_ID` 与手工 `transition_to_*` /
+  `session.rs` 导出 `derive_session_state`、移除 `set_active_edit_paragraph` 并在借用释放后
+  调用 `notify_transition` / `editor_api/session.rs` 零手工双写）。**实现前 3 红 → 实现后 3/3 绿**。
+- **最小实现**：`EDITOR_MODE_STATE` 作为唯一事实源提供 `derive_session_state()`；
+  `editor_store::read_state()` 与 `read_active_block_id()` 改为纯派生读取；
+  `reset_editor_mode` / `set_text_edit_enabled` / `open_paragraph_editor` /
+  `close_active_editor` 在释放 `RefMut` 后统一触发 `editor_store::notify_transition`；
+  修复 `open_region` 预启用编辑模式顺序与回滚；扩展 `session::tests` 覆盖翻页与重置迁移。
+- **门禁**：core **285** / clippy 双目标 **0 warning** / wasm 契约 **29** /
+  vitest **49 文件 262 例**（259+3）/ tsc 0 / TS 构建 0。
+- **工作区外部改动**：`rag-ingest` 在制品仍未触碰。
+- **下一循环候选**：Candidate 3（合并双查找状态机 `find_store` + `host_find_store`）、
+  Candidate 4（收敛 `EditorSession` 22 个 `NotImplemented` 浅直通接口）。
+
 ## 会话 2026-10-28 — 纯化 core 持久层并清退断裂质量状态机与死模块（ADR-0049）
 
 - **立项**：用户要求重新评估构建质量、功能/模块/状态边界清晰度、Matt Pocock 原则
