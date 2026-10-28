@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::editor::host_runtime::reset_state as reset_editor_host_state;
 use crate::editor::session::{close_active_editor, reset_editor_mode};
-use crate::find::host_find_store::clear_find_session;
+use crate::find::find_store::{close_find, set_current_page as set_find_current_page};
 use crate::page::page_store::reset_progressive_render_task;
 use crate::present::present_store::reset_present_runtime;
 use crate::render::host_runtime::reset_render_loop_runtime;
@@ -42,7 +42,9 @@ pub fn reset_viewer_runtime(options: ViewerRuntimeResetOptions) {
     if options.clear_patches {
         clear_persistable_patches(true);
     }
-    clear_find_session();
+    if options.clear_patches || options.reset_editor_mode {
+        let _ = close_find();
+    }
     clear_comment_review_session();
 }
 
@@ -93,6 +95,7 @@ pub fn set_document(path: Option<String>, page_count: u16, initial_zoom: f32) {
 
 pub fn set_page(page_index: u16) {
     set_current_page(page_index);
+    let _ = set_find_current_page(page_index);
     reset_viewer_runtime(ViewerRuntimeResetOptions {
         reset_cache: false,
         reset_refresh: true,

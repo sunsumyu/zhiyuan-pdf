@@ -167,7 +167,7 @@ export function createPdfFindController(deps: CreatePdfFindControllerDeps): PdfF
     // ─── Render (DOM only) ───────────────────────────────────────────────────
 
     function renderToolbarFromWasm(): void {
-        const toolbar = callSession<FindToolbarState>(findSession(), 'getToolbarState');
+        const toolbar = callSession<FindToolbarState>(findSession(), 'readToolbarState');
         if (!toolbar) return;
         const nodes = getNodes();
         if (nodes.bar) nodes.bar.style.display = toolbar.isOpen ? 'flex' : 'none';
@@ -301,7 +301,7 @@ export function createPdfFindController(deps: CreatePdfFindControllerDeps): PdfF
     function toggle(): void {
         const s = deps.getViewerSession();
         renderFindUi(callSession<FindStateUpdate>(findSession(), 'toggle', s.currentPage, s.pageCount, s.path ?? ''));
-        const toolbar = callSession<FindToolbarState>(findSession(), 'getToolbarState');
+        const toolbar = callSession<FindToolbarState>(findSession(), 'readToolbarState');
         if (toolbar?.isOpen) {
             focusInput();
             if (getNodes().input?.value?.trim()) scheduleSearch();
@@ -325,7 +325,7 @@ export function createPdfFindController(deps: CreatePdfFindControllerDeps): PdfF
 
         if (scope === 'document') {
             if (!session.path) return;
-            const requests = callSession<any[]>(findSession(), 'getReplaceRequests', replacement, false, scope) ?? []
+            const requests = callSession<any[]>(findSession(), 'readReplaceRequests', replacement, false, scope) ?? []
             if (requests.length === 0) return;
             const req = requests[0];
             const result = replaceOne({
@@ -344,7 +344,7 @@ export function createPdfFindController(deps: CreatePdfFindControllerDeps): PdfF
             return;
         }
 
-        const requests = callSession<PdfRegionTextReplace[]>(findSession(), 'getReplaceRequests', replacement, false, scope) ?? [];
+        const requests = callSession<PdfRegionTextReplace[]>(findSession(), 'readReplaceRequests', replacement, false, scope) ?? [];
         if (requests.length === 0) return;
         await deps.documentEdits.replaceRegionTexts(requests, 'find-replace');
         await executeSearch();
@@ -357,7 +357,7 @@ export function createPdfFindController(deps: CreatePdfFindControllerDeps): PdfF
 
         if (scope === 'document') {
             if (!session.path) return;
-            const toolbar = callSession<FindToolbarState>(findSession(), 'getToolbarState');
+            const toolbar = callSession<FindToolbarState>(findSession(), 'readToolbarState');
             if (!toolbar?.hasMatches) return;
             replaceAllFacade({
                 path: session.path,
@@ -371,14 +371,14 @@ export function createPdfFindController(deps: CreatePdfFindControllerDeps): PdfF
             return;
         }
 
-        const requests = callSession<PdfRegionTextReplace[]>(findSession(), 'getReplaceRequests', replacement, true, scope) ?? []
+        const requests = callSession<PdfRegionTextReplace[]>(findSession(), 'readReplaceRequests', replacement, true, scope) ?? []
         if (requests.length === 0) return;
         await deps.documentEdits.replaceRegionTexts(requests, 'find-replace');
         await executeSearch();
     }
 
     async function refresh(): Promise<void> {
-        const toolbar = callSession<FindToolbarState>(findSession(), 'getToolbarState');
+        const toolbar = callSession<FindToolbarState>(findSession(), 'readToolbarState');
         if (!toolbar?.isOpen) {
             const nodes = getNodes();
             if (nodes.overlay) nodes.overlay.innerHTML = '';

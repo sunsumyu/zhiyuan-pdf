@@ -1,10 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 
-use crate::find::host_find_store::{
-    clear_find_session, move_find_match, read_find_session, set_find_session, HostFindScope,
-};
-
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -176,7 +172,7 @@ pub struct FindToolbarState {
     pub can_replace_all: bool,
 }
 
-// ─── Controller State ─────────────────────────────────────────────────────────
+// ─── Single Authoritative Find Controller State (ADR-0051) ───────────────────
 
 thread_local! {
     static CONTROLLER: RefCell<FindControllerInner> = RefCell::new(FindControllerInner::default());
@@ -186,6 +182,8 @@ thread_local! {
 struct FindControllerInner {
     is_open: bool,
     last_result: SearchResult,
+    scope: FindScope,
+    active_index: usize,
     current_page: u16,
     page_count: u16,
     path: String,
@@ -209,7 +207,8 @@ pub fn close_find() -> FindStateUpdate {
         let mut ctrl = c.borrow_mut();
         ctrl.is_open = false;
         ctrl.last_result = SearchResult::default();
-        clear_find_session();
+        ctrl.scope = FindScope::Page;
+        ctrl.active_index = 0;
         build_state_update(&ctrl)
     })
 }
@@ -231,26 +230,9 @@ pub fn set_search_result(
     CONTROLLER.with(|c| {
         let mut ctrl = c.borrow_mut();
         ctrl.current_page = current_page;
+        ctrl.scope = scope;
+        ctrl.active_index = resolve_initial_active_index(&result.matches, Some(current_page));
         ctrl.last_result = result;
-
-        // Update session tracking
-        let match_pages: Vec<u16> = ctrl
-            .last_result
-            .matches
-            .iter()
-            .map(|m| m.page_index)
-            .collect();
-        let host_scope = match scope {
-            FindScope::Page => HostFindScope::Page,
-            FindScope::Document => HostFindScope::Document,
-        };
-        set_find_session(
-            ctrl.last_result.query.clone(),
-            host_scope,
-            match_pages,
-            Some(current_page),
-        );
-
         build_state_update(&ctrl)
     })
 }
@@ -259,32 +241,30 @@ pub fn clear_search() -> FindStateUpdate {
     CONTROLLER.with(|c| {
         let mut ctrl = c.borrow_mut();
         ctrl.last_result = SearchResult::default();
-        clear_find_session();
+        ctrl.active_index = 0;
         build_state_update(&ctrl)
     })
 }
 
 pub fn move_active(step: i32) -> FindStateUpdate {
-    let nav = move_find_match(step);
     CONTROLLER.with(|c| {
-        let ctrl = c.borrow();
-        let mut update = build_state_update(&ctrl);
-        update.state.active_index = nav.active_index;
+        let mut ctrl = c.borrow_mut();
+        let total = ctrl.last_result.matches.len() as i32;
+        let target_page = if total > 0 {
+            let next_index = (ctrl.active_index as i32 + step).rem_euclid(total) as usize;
+            ctrl.active_index = next_index;
+            ctrl.last_result.matches.get(next_index).map(|m| m.page_index)
+        } else {
+            ctrl.active_index = 0;
+            None
+        };
 
-        // Check if navigation crosses page boundary
-        if let Some(target_page) = nav.active_page {
+        let mut update = build_state_update(&ctrl);
+        if let Some(target_page) = target_page {
             if target_page != ctrl.current_page {
                 update.navigate_to_page = Some(target_page);
             }
         }
-
-        // Rebuild current page matches with updated active index
-        update.current_page_matches = build_current_page_matches(
-            &ctrl.last_result.matches,
-            ctrl.current_page,
-            nav.active_index,
-        );
-
         update
     })
 }
@@ -311,8 +291,7 @@ pub fn build_replace_requests(
 ) -> Vec<ReplaceRequest> {
     CONTROLLER.with(|c| {
         let ctrl = c.borrow();
-        let session = read_find_session();
-        let active_index = session.active_index;
+        let active_index = ctrl.active_index;
 
         if replace_all {
             let matches_to_replace = match scope {
@@ -363,13 +342,25 @@ pub fn build_replace_requests(
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+fn resolve_initial_active_index(
+    matches: &[SearchMatch],
+    preferred_active_page: Option<u16>,
+) -> usize {
+    let Some(page) = preferred_active_page else {
+        return 0;
+    };
+    matches
+        .iter()
+        .position(|candidate| candidate.page_index == page)
+        .unwrap_or(0)
+}
+
 fn is_editable_kind(kind: &str) -> bool {
     kind == "paragraph-region" || kind == "list-item-region"
 }
 
 fn build_state_update(ctrl: &FindControllerInner) -> FindStateUpdate {
-    let session = read_find_session();
-    let active_index = session.active_index;
+    let active_index = ctrl.active_index;
     let current_page_matches =
         build_current_page_matches(&ctrl.last_result.matches, ctrl.current_page, active_index);
 
@@ -377,11 +368,7 @@ fn build_state_update(ctrl: &FindControllerInner) -> FindStateUpdate {
         state: FindControllerState {
             is_open: ctrl.is_open,
             query: ctrl.last_result.query.clone(),
-            scope: if session.scope == HostFindScope::Document {
-                FindScope::Document
-            } else {
-                FindScope::Page
-            },
+            scope: ctrl.scope,
             active_index,
             total_matches: ctrl.last_result.total_matches,
             matches: ctrl.last_result.matches.clone(),
@@ -417,14 +404,9 @@ fn build_current_page_matches(
 }
 
 fn build_toolbar_state(ctrl: &FindControllerInner) -> FindToolbarState {
-    let session = read_find_session();
-    let active_index = session.active_index;
+    let active_index = ctrl.active_index;
     let has_matches = ctrl.last_result.total_matches > 0;
-    let scope = if session.scope == HostFindScope::Document {
-        FindScope::Document
-    } else {
-        FindScope::Page
-    };
+    let scope = ctrl.scope;
 
     let active_match = ctrl.last_result.matches.get(active_index);
     let can_replace_current = match (scope, active_match) {
@@ -460,5 +442,58 @@ fn build_toolbar_state(ctrl: &FindControllerInner) -> FindToolbarState {
         has_matches,
         can_replace_current,
         can_replace_all,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn document_search_preserves_matches_and_active_index_across_page_turns() {
+        let _ = close_find();
+        assert_eq!(read_find_state(), FindSessionState::Closed);
+
+        let _ = open_find(0, 3, "doc.pdf".to_string());
+        assert_eq!(read_find_state(), FindSessionState::Open);
+
+        let result = SearchResult {
+            query: "rust".to_string(),
+            total_matches: 2,
+            matches: vec![
+                SearchMatch {
+                    id: "p0".to_string(),
+                    kind: "paragraph-region".to_string(),
+                    page_index: 0,
+                    ..Default::default()
+                },
+                SearchMatch {
+                    id: "p1".to_string(),
+                    kind: "paragraph-region".to_string(),
+                    page_index: 1,
+                    ..Default::default()
+                },
+            ],
+        };
+        let update = set_search_result(result, FindScope::Document, 0);
+        assert_eq!(read_find_state(), FindSessionState::Active);
+        assert_eq!(update.state.active_index, 0);
+
+        // Navigate to next match (page 1)
+        let moved = move_active(1);
+        assert_eq!(moved.state.active_index, 1);
+        assert_eq!(moved.navigate_to_page, Some(1));
+
+        // Page turn updates current_page without wiping active document search
+        let after_turn = set_current_page(1);
+        assert_eq!(after_turn.state.scope, FindScope::Document);
+        assert_eq!(after_turn.state.active_index, 1);
+        assert_eq!(after_turn.current_page_matches.len(), 1);
+        assert!(after_turn.current_page_matches[0].is_active);
+
+        // Closing find resets all state
+        let _ = close_find();
+        assert_eq!(read_find_state(), FindSessionState::Closed);
+        assert!(!read_toolbar_state().has_matches);
     }
 }

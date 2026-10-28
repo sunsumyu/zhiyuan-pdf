@@ -64,26 +64,6 @@ fn snapshot_state() -> ApplicationState {
     }
 }
 
-// ── Cross-session reset helper ──────────────────────────────────
-//
-// `close_document_pipeline` → `reset_host_document_session` → `reset_session`
-// → `reset_viewer_runtime` already resets:
-//
-//   viewer store, render state, present runtime, progressive render,
-//   render loop, editor host runtime, editor mode, persistable patches,
-//   host find session, comment/review session, zoom preview host.
-//
-// The ONE gap is the **find controller** (`find_store::CONTROLLER`) which
-// tracks `is_open`, `last_result`, etc.  `clear_find_session()` (called by
-// `reset_viewer_runtime`) only resets the *host* find session snapshot, not
-// the controller itself.  We close that gap here.
-
-fn reset_find_controller() {
-    // close_find() sets is_open=false, clears last_result, and also calls
-    // clear_find_session() internally — safe to call even if already cleared.
-    let _ = find_store::close_find();
-}
-
 // ── Application handle ──────────────────────────────────────────
 
 #[wasm_bindgen]
@@ -101,18 +81,14 @@ impl Application {
     /// Equivalent to the TS-side `openTextPdfFlow` orchestration but performed
     /// atomically in Rust:
     ///
-    /// 1. Reset find controller (the gap not covered by `open_document_pipeline`)
+    /// 1. Close any prior find session (`find_store::close_find`)
     /// 2. Delegate to `open_document_pipeline` which sets viewer + zoom + invokes Tauri
     ///
     /// Returns `OpenDocumentPipelineResult` (same shape DocumentSession.open returns).
     /// The TS bridge should then do its DOM sync (clearVectorHost, syncZoomSelect, …).
     #[wasm_bindgen(js_name = "open")]
     pub async fn open(&self, request_js: JsValue) -> Result<JsValue, JsValue> {
-        // Reset stale state from a previous document that open_document_pipeline
-        // doesn't cover.  open_document_session internally sets viewer+zoom but
-        // doesn't reset find/editor.  The editor is stateless between documents
-        // (Viewing state) but the find controller keeps is_open + last_result.
-        reset_find_controller();
+        let _ = find_store::close_find();
 
         let request: OpenDocumentPipelineRequest = from_value(request_js).unwrap_or_default();
         let path_for_event = request.path.clone();
@@ -131,9 +107,8 @@ impl Application {
 
     /// Close the active document and reset **all** WASM session state.
     ///
-    /// `close_document_pipeline` handles the heavy lifting (viewer, zoom, render,
-    /// editor, patches, host find session, comment/review).  We additionally
-    /// reset the find controller to close the gap.
+    /// `close_document_pipeline` resets viewer, zoom, render, editor, patches,
+    /// find controller (`find_store`), and comment/review session atomically.
     ///
     /// Returns `CloseDocumentPipelineResult`.
     /// The TS bridge should then do its DOM cleanup (clearVectorHost, showEmptyState, …).
@@ -141,7 +116,6 @@ impl Application {
     pub fn close(&self, default_page_width: f32, default_page_height: f32) -> JsValue {
         let result: CloseDocumentPipelineResult =
             close_document_pipeline(default_page_width, default_page_height);
-        reset_find_controller();
 
         // Emit document.close event
         crate::events::emit(
@@ -159,8 +133,7 @@ impl Application {
     #[wasm_bindgen(js_name = "resetAll")]
     pub fn reset_all(&self) {
         use crate::viewer::viewer_controller::reset_session;
-        reset_session(); // comprehensive reset (viewer, render, editor, patches, find host, review)
-        reset_find_controller(); // close the find controller gap
+        reset_session(); // comprehensive reset (viewer, render, editor, patches, find, review)
         use crate::zoom::zoom_controller::reset_zoom_runtime;
         reset_zoom_runtime(1.0);
     }

@@ -4,6 +4,43 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-29 — 收敛 Find 域单一状态权威并补齐 `FindSession` 门面（ADR-0051）
+
+- **立项**：承接架构深化审计 §Candidate 3——Find 域同时存在三份查找状态
+  （`crates/pdf-viewer-ui/src/find/find_store.rs` 的 `CONTROLLER`、
+  `crates/pdf-viewer-ui/src/find/host_find_store.rs` 的 `FIND_SESSION`、
+  以及 `crates/pdf-viewer-core/src/render/find_state.rs` 的零调用逐字副本），
+  导致翻页与关闭文档双向失步，且 `FindSession` WASM 门面漏导出 4 个核心方法。
+- **取证**：
+  1. `viewer_controller.rs::set_page` 每次翻页无条件调用 `reset_viewer_runtime` →
+     `clear_find_session()`，将 `FIND_SESSION`（含 `scope = Document`、`active_index`、
+     `match_pages`）清空，而 `find_store::CONTROLLER` 仍保留 `last_result`，导致跨页
+     搜索后一旦翻页即丢失当前匹配游标。
+  2. `reset_viewer_runtime` 在关闭/切换文档时只清空 `FIND_SESSION` 而不重置
+     `find_store::CONTROLLER`，迫使 `application.rs` 编写 `reset_find_controller()`
+     胶水补丁。
+  3. `src/bridge/find/pdf_find_controller.ts` 动态调用 `FindSession` 的 `setResult`、
+     `moveActive`、`getToolbarState`、`getReplaceRequests`，但 `find_api.rs` 中的
+     `FindSession` 仅实现了 6 个方法，漏掉这 4 个方法，导致运行时 `callSession` 静默返回
+     `null`。
+  4. `find/controller_facade.rs`（7 个 `findController*` 导出）与 `editor/search_facade.rs`
+     中的 6 个 `searchFacade*` 会话/查询桩函数全仓 0 调用。
+- **红灯契约先行**：`src/__tests__/find_single_state_authority.test.ts` 4 例
+  （`host_find_store.rs` / `controller_facade.rs` / `core/src/render/find_state.rs`
+  物理清退、`FindSession` 完整导出 10 个方法、`viewer_controller.rs` 与 `application.rs`
+  移除 `clear_find_session` / `reset_find_controller` 补丁、`search_facade.rs` 清退 6 个死
+  `searchFacade*` 导出）。**实现前 4 红 → 实现后 4/4 绿**。
+- **最小实现**：将 `scope: FindScope` 与 `active_index: usize` 内聚进
+  `find_store.rs::FindControllerInner`；`git rm` 3 个冗余模块；在 `find_api.rs` 的
+  `FindSession` 补齐 `setResult` / `moveActive` / `readToolbarState` / `readReplaceRequests`
+  并对齐 `pdf_find_controller.ts`；`viewer_controller.rs::set_page` 同步
+  `set_find_current_page(page_index)` 并保留跨页搜索会话，仅在文档/会话重置时调用
+  `close_find()`；补充单测 `document_search_preserves_matches_and_active_index_across_page_turns`。
+- **门禁**：core **285** / clippy 双目标 **0 warning** / wasm 契约 **29** /
+  vitest **50 文件 266 例**（262+4）/ tsc 0 / TS 构建 0。
+- **工作区外部改动**：`rag-ingest` 在制品仍未触碰。
+- **下一循环候选**：Candidate 4（清退 `EditorSession` 14 个 `NotImplemented` WASM 桩与 TS 浅直通包装）。
+
 ## 会话 2026-10-28（二）— 收敛编辑器双状态机为单一事实源（ADR-0050）
 
 - **立项**：承接同日深度架构体检 §Candidate 2——`crates/pdf-viewer-ui/src/editor/`
@@ -1291,6 +1328,9 @@ npm run e2e -- --spec "tests/e2e/specs/zoom_*.spec.ts"
 | 0024 | backCanvas 视口补丁无几何补偿 → 静止态"白色假页面"+手势双重曝光 → DetailOverlayOwner（第三表面纳入 ADR-0009 统一公式） |
 | 0025 | 瓦片泵有界并发（上限 4）→ **已否决回滚**：A/B 实测零吞吐收益（ready 均 36）且增加 jank；队列深度是流式 churn 非积压 |
 | 0026 | 手势中模糊 = worker 往返传输延迟（周期 71–91ms，渲染本体仅 ~4%）→ 主线程直渲视口补丁（A′）：精确 visual 每帧 + core 节奏门（INTERVAL 16ms）+ 跳帧守卫 + 回滚开关；预缓存 Deferred |
+| 0049 | `core/persistence/patch_store.rs` 全局 `RwLock` 与翻页预取逻辑越界 + `wasm_facade.rs` 3 个函数级独立 `QUALITY_SM` 状态机断裂 + 4 个死模块 → 纯化 `patch_store`、清退死模块与 6 个 `renderFacade*Quality*` 死导出、修复 wasm mtime 哨兵 |
+| 0050 | `editor_store.rs` 与 `session.rs` 双编辑器状态机在翻页/重置时失步死锁 + `open_region` 顺序缺陷 → `EDITOR_MODE_STATE` 单一事实源派生 `SessionState` 与 `active_block_id` |
+| 0051 | `find_store.rs` + `host_find_store.rs` + `core/render/find_state.rs` 三份查找状态翻页清空/关文档泄漏 + `FindSession` 漏导出 4 个核心方法 → `find_store` 单一状态权威 + 补齐 `FindSession` 10 方法 + 清退 `controller_facade` 与 6 个死 `searchFacade*` 导出 |
 
 更早（ADR 编号前）：2026-09-27 瓦片遮蔽根因（旧 zoom 瓦片盖住 canvas）→
 `docs/bug-postmortems/zoom-frame-analysis-2026-09-27.md`；2026-09-28 双重
