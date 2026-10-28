@@ -85,6 +85,11 @@ export function getWasmApi(): WasmModule {
     return currentWasm!;
 }
 
+export function installWasmModuleForNodeTest(wasm: WasmModule): void {
+    wasmInitialized = true;
+    currentWasm = wasm;
+}
+
 // 代理 Tauri 侧的指令隧道
 export async function targetInvokeV3(cmd: string, args: any) : Promise<any> {
     if (typeof window !== 'undefined') {

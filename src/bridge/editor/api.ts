@@ -1,5 +1,4 @@
 import { getWasmApi } from '../shared/wasm_loader';
-import type { WasmModule } from '../shared/wasm_loader';
 import type { EditorSession } from '../../../crates/pdf-viewer-ui/pkg/pdf_viewer_ui';
 import type {
     EditorResponse,
@@ -20,9 +19,7 @@ import type {
     SetEditModeResult,
     LegacySnapshot,
     EditorFormatAction,
-    BoundingBox,
     TextSelection,
-    TextLine,
     PagePoint,
     ClientPoint,
 } from './types';
@@ -169,7 +166,7 @@ export async function saveSession(path: string, pageIndex: number): Promise<unkn
     return (await getSession()?.saveSession(path, pageIndex)) ?? null;
 }
 
-// ── Stubs for future features ───────────────────────────────────
+// ── Selection, Clipboard, Coordinate Transform, & Patch IO ──────
 
 export function setCaret(charIndex: number): EditorResponse | null {
     return getSession()?.setCaret(charIndex) ?? null;
@@ -219,14 +216,6 @@ export function getTextContent(): EditorResponse<string> | null {
     return getSession()?.getTextContent() ?? null;
 }
 
-export function getTextLines(): EditorResponse<TextLine[]> | null {
-    return getSession()?.getTextLines() ?? null;
-}
-
-export function getCharRects(start: number, end: number): EditorResponse<BoundingBox[]> | null {
-    return getSession()?.getCharRects(start, end) ?? null;
-}
-
 export function clientToPage(
     clientX: number,
     clientY: number,
@@ -269,22 +258,6 @@ export function pageToClient(
         pageWidth,
         pageHeight,
     ) ?? null;
-}
-
-export function addTextBlock(x: number, y: number, maxWidth: number, text: string): EditorResponse<TextBlockInfo> | null {
-    return getSession()?.addTextBlock(x, y, maxWidth, text) ?? null;
-}
-
-export function deleteTextBlock(blockId: string): EditorResponse | null {
-    return getSession()?.deleteTextBlock(blockId) ?? null;
-}
-
-export function resizeTextBlock(blockId: string, maxWidth: number): EditorResponse | null {
-    return getSession()?.resizeTextBlock(blockId, maxWidth) ?? null;
-}
-
-export function moveTextBlock(blockId: string, x: number, y: number): EditorResponse | null {
-    return getSession()?.moveTextBlock(blockId, x, y) ?? null;
 }
 
 export function exportPatch(): EditorResponse<string> | null {

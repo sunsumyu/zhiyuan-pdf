@@ -35,8 +35,6 @@ pub enum EditorError {
     InvalidState { expected: String, actual: String },
     /// Target entity not found (e.g. block_id doesn't exist).
     NotFound { entity: String, id: String },
-    /// Feature not yet implemented (P1-P3 stubs).
-    NotImplemented { method: String },
     /// Unrecoverable internal error.
     Internal { message: String },
     /// IO error during save.

@@ -1,5 +1,8 @@
 use crate::editor::session::ActiveEditorTarget;
 use pdf_viewer_core::persistence::models::PersistableRegionPatch;
+use pdf_viewer_core::persistence::review_types::{
+    AcceptReviewChangeResult, RejectReviewChangeResult, ReviewLocateResult,
+};
 use std::sync::OnceLock;
 use std::sync::RwLock;
 
@@ -189,7 +192,22 @@ pub fn collect_review_changes() -> Vec<ReviewChangeEntry> {
     entries
 }
 
-pub fn reject_review_change(patch_key: &str) -> bool {
+pub fn locate_review_change(patch_key: &str) -> Option<ReviewLocateResult> {
+    let state = read_patch_state().read().ok()?;
+    state
+        .paragraph_patches
+        .values()
+        .chain(state.field_group_patches.values())
+        .find(|patch| patch.patch_key == patch_key)
+        .map(|patch| ReviewLocateResult {
+            page_index: patch.page_index,
+            region_id: patch.region_id.clone(),
+            kind: patch.kind.clone(),
+            original_text: patch.original_text.clone(),
+        })
+}
+
+pub fn reject_review_change(patch_key: &str) -> RejectReviewChangeResult {
     let mut state = read_patch_state().write().unwrap();
 
     let paragraph_region_id = state
@@ -209,7 +227,11 @@ pub fn reject_review_change(patch_key: &str) -> bool {
             .redo_stack
             .retain(|cmd: &PatchCommand| cmd.patch_key != patch_key);
         bump_patch_revision(&mut state);
-        return true;
+        return RejectReviewChangeResult {
+            changed: true,
+            revision: state.patch_revision,
+            patch_key: patch_key.to_string(),
+        };
     }
 
     let field_region_id = state
@@ -229,13 +251,21 @@ pub fn reject_review_change(patch_key: &str) -> bool {
             .redo_stack
             .retain(|cmd: &PatchCommand| cmd.patch_key != patch_key);
         bump_patch_revision(&mut state);
-        return true;
+        return RejectReviewChangeResult {
+            changed: true,
+            revision: state.patch_revision,
+            patch_key: patch_key.to_string(),
+        };
     }
 
-    false
+    RejectReviewChangeResult {
+        changed: false,
+        revision: state.patch_revision,
+        patch_key: patch_key.to_string(),
+    }
 }
 
-pub fn accept_review_change(patch_key: &str) -> bool {
+pub fn accept_review_change(patch_key: &str) -> AcceptReviewChangeResult {
     let mut state = read_patch_state().write().unwrap();
     let exists = state
         .paragraph_patches
@@ -243,13 +273,25 @@ pub fn accept_review_change(patch_key: &str) -> bool {
         .chain(state.field_group_patches.values())
         .any(|patch| patch.patch_key == patch_key);
     if !exists {
-        return false;
+        return AcceptReviewChangeResult {
+            changed: false,
+            revision: state.patch_revision,
+            patch_key: patch_key.to_string(),
+        };
     }
     if state.accepted_patch_keys.insert(patch_key.to_string()) {
         bump_patch_revision(&mut state);
-        return true;
+        return AcceptReviewChangeResult {
+            changed: true,
+            revision: state.patch_revision,
+            patch_key: patch_key.to_string(),
+        };
     }
-    false
+    AcceptReviewChangeResult {
+        changed: false,
+        revision: state.patch_revision,
+        patch_key: patch_key.to_string(),
+    }
 }
 
 pub fn accept_all_review_changes() -> ReviewBulkChangeResult {

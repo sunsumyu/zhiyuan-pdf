@@ -823,7 +823,7 @@ impl EditorSession {
         ok_empty(false)
     }
 
-    // ── Stubs for future features ────────────────────────────────
+    // ── Selection, Clipboard, Coordinate Transform, & Patch IO ──
 
     #[wasm_bindgen(js_name = "setCaret")]
     pub fn set_caret(&self, char_index: u32) -> JsValue {
@@ -871,119 +871,179 @@ impl EditorSession {
 
     #[wasm_bindgen(js_name = "cut")]
     pub fn cut(&self) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "cut".to_string(),
-        })
+        guard_state!(SessionState::EditingBlock, "cut");
+        use crate::editor::orchestrator::render_transaction::sync_input_tx;
+        use crate::editor::session::{
+            active_editor_selection, active_editor_state, set_active_editor_selection,
+        };
+
+        let Some((start, end, selected_text)) = active_editor_selection() else {
+            return ok_response(String::new(), false);
+        };
+        if start >= end {
+            return ok_response(String::new(), false);
+        }
+        let Some(state) = active_editor_state() else {
+            return ok_response(String::new(), false);
+        };
+        let chars: Vec<char> = state.current_text().chars().collect();
+        let clamped_start = start.min(chars.len());
+        let clamped_end = end.min(chars.len());
+        let mut next_text = String::with_capacity(state.current_text().len());
+        next_text.extend(&chars[..clamped_start]);
+        next_text.extend(&chars[clamped_end..]);
+
+        let result = sync_input_tx(next_text, clamped_start, build_frame_request());
+        let _ = set_active_editor_selection(clamped_start, clamped_start);
+        ok_response(selected_text, result.render_frame.is_some())
     }
 
     #[wasm_bindgen(js_name = "copy")]
     pub fn copy(&self) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "copy".to_string(),
-        })
+        guard_state!(SessionState::EditingBlock, "copy");
+        use crate::editor::session::active_editor_selection;
+        let text = active_editor_selection()
+            .map(|(_, _, text)| text)
+            .unwrap_or_default();
+        ok_response(text, false)
     }
 
     #[wasm_bindgen(js_name = "paste")]
-    pub fn paste(&self, _text: &str) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "paste".to_string(),
-        })
+    pub fn paste(&self, text: &str) -> JsValue {
+        self.insert_text(text)
     }
 
     #[wasm_bindgen(js_name = "getTextContent")]
     pub fn read_text_content(&self) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "getTextContent".to_string(),
-        })
-    }
-
-    #[wasm_bindgen(js_name = "getTextLines")]
-    pub fn read_text_lines(&self) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "getTextLines".to_string(),
-        })
-    }
-
-    #[wasm_bindgen(js_name = "getCharRects")]
-    pub fn read_char_rects(&self, _start: u32, _end: u32) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "getCharRects".to_string(),
-        })
+        guard_state!(SessionState::EditingBlock, "getTextContent");
+        use crate::editor::session::active_editor_state;
+        let text = active_editor_state()
+            .map(|state| state.current_text().to_string())
+            .unwrap_or_default();
+        ok_response(text, false)
     }
 
     #[wasm_bindgen(js_name = "clientToPage")]
     pub fn client_to_page(
         &self,
-        _client_x: f32,
-        _client_y: f32,
-        _reference_left: f32,
-        _reference_top: f32,
-        _reference_width: f32,
-        _reference_height: f32,
-        _page_width: f32,
-        _page_height: f32,
+        client_x: f32,
+        client_y: f32,
+        reference_left: f32,
+        reference_top: f32,
+        reference_width: f32,
+        reference_height: f32,
+        page_width: f32,
+        page_height: f32,
     ) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "clientToPage".to_string(),
-        })
+        use pdf_viewer_core::geometry::coordinate_transform::{
+            ClientPoint, HostPageTransform, HostReferenceRect, PageSize,
+        };
+        let transform = HostPageTransform::new(
+            HostReferenceRect {
+                left: reference_left,
+                top: reference_top,
+                width: reference_width,
+                height: reference_height,
+            },
+            PageSize {
+                width: page_width,
+                height: page_height,
+            },
+        );
+        let pt = transform.client_to_page(ClientPoint {
+            x: client_x,
+            y: client_y,
+        });
+        ok_response(
+            PagePointDto {
+                page_x: pt.x,
+                page_y: pt.y,
+            },
+            false,
+        )
     }
 
     #[wasm_bindgen(js_name = "pageToClient")]
     pub fn page_to_client(
         &self,
-        _page_x: f32,
-        _page_y: f32,
-        _reference_left: f32,
-        _reference_top: f32,
-        _reference_width: f32,
-        _reference_height: f32,
-        _page_width: f32,
-        _page_height: f32,
+        page_x: f32,
+        page_y: f32,
+        reference_left: f32,
+        reference_top: f32,
+        reference_width: f32,
+        reference_height: f32,
+        page_width: f32,
+        page_height: f32,
     ) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "pageToClient".to_string(),
-        })
-    }
-
-    #[wasm_bindgen(js_name = "addTextBlock")]
-    pub fn add_text_block(&self, _x: f32, _y: f32, _max_width: f32, _text: &str) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "addTextBlock".to_string(),
-        })
-    }
-
-    #[wasm_bindgen(js_name = "deleteTextBlock")]
-    pub fn delete_text_block(&self, _block_id: &str) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "deleteTextBlock".to_string(),
-        })
-    }
-
-    #[wasm_bindgen(js_name = "resizeTextBlock")]
-    pub fn resize_text_block(&self, _block_id: &str, _max_width: f32) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "resizeTextBlock".to_string(),
-        })
-    }
-
-    #[wasm_bindgen(js_name = "moveTextBlock")]
-    pub fn move_text_block(&self, _block_id: &str, _x: f32, _y: f32) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "moveTextBlock".to_string(),
-        })
+        use pdf_viewer_core::geometry::coordinate_transform::{
+            HostPageTransform, HostReferenceRect, PageSize,
+        };
+        let transform = HostPageTransform::new(
+            HostReferenceRect {
+                left: reference_left,
+                top: reference_top,
+                width: reference_width,
+                height: reference_height,
+            },
+            PageSize {
+                width: page_width,
+                height: page_height,
+            },
+        );
+        let scale = transform.scale();
+        ok_response(
+            ClientPointDto {
+                client_x: reference_left + page_x * scale.x,
+                client_y: reference_top + page_y * scale.y,
+            },
+            false,
+        )
     }
 
     #[wasm_bindgen(js_name = "exportPatch")]
     pub fn export_patch(&self) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "exportPatch".to_string(),
-        })
+        let patches = crate::ui_state_store::collect_persistable_patches();
+        match serde_json::to_string(&patches) {
+            Ok(json) => ok_response(json, false),
+            Err(e) => err_response(EditorError::Internal {
+                message: format!("failed to serialize patches: {e}"),
+            }),
+        }
     }
 
     #[wasm_bindgen(js_name = "importPatch")]
-    pub fn import_patch(&self, _patch_js: JsValue) -> JsValue {
-        err_response(EditorError::NotImplemented {
-            method: "importPatch".to_string(),
-        })
+    pub fn import_patch(&self, patch_js: JsValue) -> JsValue {
+        use pdf_viewer_core::persistence::models::PersistableRegionPatch;
+
+        if let Some(json_str) = patch_js.as_string() {
+            if let Ok(patches) = serde_json::from_str::<Vec<PersistableRegionPatch>>(&json_str) {
+                for patch in patches {
+                    crate::ui_state_store::apply_patch_with_history(patch);
+                }
+                return ok_empty(true);
+            }
+            if let Ok(patch) = serde_json::from_str::<PersistableRegionPatch>(&json_str) {
+                crate::ui_state_store::apply_patch_with_history(patch);
+                return ok_empty(true);
+            }
+            return err_response(EditorError::Internal {
+                message: "invalid patch JSON payload".to_string(),
+            });
+        }
+
+        if let Ok(patches) = serde_wasm_bindgen::from_value::<Vec<PersistableRegionPatch>>(patch_js.clone()) {
+            for patch in patches {
+                crate::ui_state_store::apply_patch_with_history(patch);
+            }
+            return ok_empty(true);
+        }
+
+        match parse_request::<PersistableRegionPatch>(patch_js, "importPatch") {
+            Ok(patch) => {
+                crate::ui_state_store::apply_patch_with_history(patch);
+                ok_empty(true)
+            }
+            Err(js) => js,
+        }
     }
 }

@@ -7,7 +7,9 @@ use crate::page::page_store::reset_progressive_render_task;
 use crate::present::present_store::reset_present_runtime;
 use crate::render::host_runtime::reset_render_loop_runtime;
 use crate::render::render_store::reset_render_state;
-use crate::review::review_store::clear_comment_review_session;
+use crate::review::review_store::{
+    clear_change_review_panel_state, clear_comment_review_session,
+};
 use crate::ui_state_store::clear_persistable_patches;
 use crate::viewer::viewer_store::{
     bump_document_revision, reset_viewer_session, set_current_page, set_page_dimensions,
@@ -44,8 +46,9 @@ pub fn reset_viewer_runtime(options: ViewerRuntimeResetOptions) {
     }
     if options.clear_patches || options.reset_editor_mode {
         let _ = close_find();
+        clear_comment_review_session();
+        let _ = clear_change_review_panel_state();
     }
-    clear_comment_review_session();
 }
 
 pub fn reset_session() {

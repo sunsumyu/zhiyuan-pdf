@@ -92,8 +92,6 @@ pub enum AnnotationError {
     InvalidInput { field: String, reason: String },
     /// The requested annotation id does not exist on the given page.
     NotFound { annotation_id: String },
-    /// The requested method is reserved but not yet implemented.
-    NotImplemented { method: String },
     /// Backend / IO failure when reading or writing annotations.
     IoError { message: String },
     /// Unrecoverable internal error.

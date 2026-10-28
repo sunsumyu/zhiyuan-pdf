@@ -1,14 +1,20 @@
 import type { DocumentEditApi } from '../document/document_edit_api';
 import {
-    getReviewFeed,
     acceptChange as acceptChangeFacade,
     rejectChange as rejectChangeFacade,
     acceptAllChanges as acceptAllChangesFacade,
     rejectAllChanges as rejectAllChangesFacade,
     locateChange as locateChangeFacade,
-    type ReviewChangeEntry,
-    type ReviewFeedResult,
-    type ReviewLocateResult,
+    readReviewPanelView,
+    toggleReviewPanel,
+    setReviewPanelOpen,
+    setReviewScope,
+    setReviewQuery,
+    selectReviewPatch,
+    clearReviewPanel,
+    type ReviewCardView,
+    type ReviewPanelView,
+    type ReviewScope,
 } from './review_wasm_facade';
 import { setToolbarButtonActive } from '../viewer/pdf_viewer_dom';
 
@@ -29,8 +35,6 @@ type CreatePdfReviewControllerDeps = {
     ) => Promise<void>;
 };
 
-type ReviewScope = 'page' | 'document';
-
 type ReviewNodes = {
     toggle: HTMLButtonElement | null;
     panel: HTMLElement | null;
@@ -45,25 +49,11 @@ type ReviewNodes = {
     rejectAll: HTMLButtonElement | null;
 };
 
-type ReviewUiState = {
-    panelOpen: boolean;
-    scope: ReviewScope;
-    query: string;
-    selectedPatchKey: string | null;
-};
-
 export type PdfReviewController = {
     initialize: () => void;
     togglePanel: () => Promise<void>;
     refresh: () => Promise<void>;
     clear: () => void;
-};
-
-const DEFAULT_STATE: ReviewUiState = {
-    panelOpen: false,
-    scope: 'page',
-    query: '',
-    selectedPatchKey: null,
 };
 
 function getNodes(): ReviewNodes {
@@ -82,30 +72,6 @@ function getNodes(): ReviewNodes {
     };
 }
 
-function normalizeText(value: string | null | undefined): string {
-    return (value ?? '').trim();
-}
-
-function matchesReviewQuery(entry: ReviewChangeEntry, query: string): boolean {
-    if (!query) return true;
-    const haystack = [
-        entry.currentText,
-        entry.originalText,
-        entry.regionId,
-        entry.source,
-        entry.kind ?? '',
-    ]
-        .join('\n')
-        .toLowerCase();
-    return haystack.includes(query.toLowerCase());
-}
-
-function summarizeText(value: string, maxLength = 120): string {
-    const compact = value.replace(/\s+/g, ' ').trim();
-    if (compact.length <= maxLength) return compact;
-    return `${compact.slice(0, Math.max(0, maxLength - 1))}…`;
-}
-
 function createBadge(label: string, accent: string): HTMLSpanElement {
     const badge = document.createElement('span');
     badge.textContent = label;
@@ -118,44 +84,36 @@ function createBadge(label: string, accent: string): HTMLSpanElement {
     return badge;
 }
 
-function computeVisibleChanges(
-    feed: ReviewFeedResult | null,
-    state: ReviewUiState,
-    currentPage: number,
-): ReviewChangeEntry[] {
-    const all = feed?.changes ?? [];
-    return all.filter((entry) => {
-        if (state.scope === 'page' && entry.pageIndex !== currentPage) {
-            return false;
-        }
-        return matchesReviewQuery(entry, state.query);
-    });
-}
-
 export function createPdfReviewController(
     deps: CreatePdfReviewControllerDeps,
 ): PdfReviewController {
     let initialized = false;
     let busy = false;
-    let state: ReviewUiState = { ...DEFAULT_STATE };
 
-    function syncPanelVisibility(): void {
+    function currentPage(): number {
+        return deps.getViewerSession().currentPage;
+    }
+
+    function syncPanelVisibility(view: ReviewPanelView | null): void {
         const nodes = getNodes();
+        const panelOpen = Boolean(view?.panelOpen);
+        const scope: ReviewScope = view?.scope ?? 'page';
+        const query = view?.query ?? '';
         if (nodes.toggle) {
-            setToolbarButtonActive(nodes.toggle, state.panelOpen);
+            setToolbarButtonActive(nodes.toggle, panelOpen);
         }
         if (nodes.panel) {
-            nodes.panel.style.display = state.panelOpen ? 'block' : 'none';
+            nodes.panel.style.display = panelOpen ? 'block' : 'none';
         }
-        if (nodes.scope && nodes.scope.value !== state.scope) {
-            nodes.scope.value = state.scope;
+        if (nodes.scope && nodes.scope.value !== scope) {
+            nodes.scope.value = scope;
         }
-        if (nodes.search && nodes.search.value !== state.query) {
-            nodes.search.value = state.query;
+        if (nodes.search && nodes.search.value !== query) {
+            nodes.search.value = query;
         }
     }
 
-    function clearView(emptyLabel = 'No pending review changes.'): void {
+    function clearView(panelOpen: boolean, emptyLabel = 'No pending review changes.'): void {
         const nodes = getNodes();
         if (nodes.meta) {
             nodes.meta.textContent = 'No review data loaded';
@@ -165,15 +123,15 @@ export function createPdfReviewController(
         }
         if (nodes.empty) {
             nodes.empty.textContent = emptyLabel;
-            nodes.empty.style.display = state.panelOpen ? 'block' : 'none';
+            nodes.empty.style.display = panelOpen ? 'block' : 'none';
         }
     }
 
-    async function locateChange(entry: ReviewChangeEntry): Promise<void> {
+    async function locateChange(entry: ReviewCardView): Promise<void> {
         if (busy) return;
         const locateResult = locateChangeFacade(entry.patchKey);
         if (!locateResult) return;
-        
+
         if (deps.getViewerSession().currentPage !== locateResult.pageIndex) {
             await deps.goToPage(locateResult.pageIndex);
         }
@@ -186,18 +144,12 @@ export function createPdfReviewController(
         );
     }
 
-    async function rejectChange(entry: ReviewChangeEntry): Promise<void> {
+    async function rejectChange(entry: ReviewCardView): Promise<void> {
         if (busy) return;
         busy = true;
         try {
             const result = rejectChangeFacade(entry.patchKey);
             if (result?.changed) {
-                if (state.selectedPatchKey === entry.patchKey) {
-                    state = {
-                        ...state,
-                        selectedPatchKey: null,
-                    };
-                }
                 await refresh();
             }
         } finally {
@@ -205,18 +157,12 @@ export function createPdfReviewController(
         }
     }
 
-    async function acceptChange(entry: ReviewChangeEntry): Promise<void> {
+    async function acceptChange(entry: ReviewCardView): Promise<void> {
         if (busy) return;
         busy = true;
         try {
             const result = acceptChangeFacade(entry.patchKey);
             if (result?.changed) {
-                if (state.selectedPatchKey === entry.patchKey) {
-                    state = {
-                        ...state,
-                        selectedPatchKey: null,
-                    };
-                }
                 await refresh();
             }
         } finally {
@@ -230,10 +176,6 @@ export function createPdfReviewController(
         try {
             const result = acceptAllChangesFacade();
             if (result?.changed) {
-                state = {
-                    ...state,
-                    selectedPatchKey: null,
-                };
                 await refresh();
             }
         } finally {
@@ -247,10 +189,6 @@ export function createPdfReviewController(
         try {
             const result = rejectAllChangesFacade();
             if (result?.changed) {
-                state = {
-                    ...state,
-                    selectedPatchKey: null,
-                };
                 await refresh();
             }
         } finally {
@@ -258,48 +196,51 @@ export function createPdfReviewController(
         }
     }
 
-    function renderFeed(feed: ReviewFeedResult | null): void {
-        const nodes = getNodes();
+    function renderPanelView(view: ReviewPanelView | null): void {
+        syncPanelVisibility(view);
+        if (!view || !view.panelOpen) {
+            return;
+        }
         const session = deps.getViewerSession();
-        const visibleChanges = computeVisibleChanges(feed, state, session.currentPage);
-        const scopeLabel = state.scope === 'page'
-            ? `Current Page · ${session.currentPage + 1}`
-            : 'Whole PDF';
+        if (!session.path) {
+            clearView(true, 'Open a PDF to review pending changes.');
+            return;
+        }
+
+        const nodes = getNodes();
+        const visibleChanges = view.visibleChanges;
 
         if (nodes.meta) {
-            nodes.meta.textContent = `${scopeLabel} · ${visibleChanges.length} shown / ${feed?.pendingCount ?? 0} pending · rev ${feed?.revision ?? 0}`;
+            nodes.meta.textContent = view.metaText;
         }
         if (nodes.bulkActions) {
-            nodes.bulkActions.style.display = (feed?.pendingCount ?? 0) > 0 ? 'flex' : 'none';
+            nodes.bulkActions.style.display = view.pendingCount > 0 ? 'flex' : 'none';
         }
         if (nodes.acceptAll) {
-            nodes.acceptAll.disabled = busy || (feed?.pendingCount ?? 0) === 0;
+            nodes.acceptAll.disabled = busy || view.pendingCount === 0;
             nodes.acceptAll.style.cursor = nodes.acceptAll.disabled ? 'not-allowed' : 'pointer';
         }
         if (nodes.rejectAll) {
-            nodes.rejectAll.disabled = busy || (feed?.pendingCount ?? 0) === 0;
+            nodes.rejectAll.disabled = busy || view.pendingCount === 0;
             nodes.rejectAll.style.cursor = nodes.rejectAll.disabled ? 'not-allowed' : 'pointer';
         }
         if (nodes.list) {
             nodes.list.innerHTML = '';
         }
         if (nodes.empty) {
-            nodes.empty.style.display = visibleChanges.length === 0 && state.panelOpen ? 'block' : 'none';
-            nodes.empty.textContent = state.query
-                ? 'No review changes match the current filter.'
-                : 'No pending review changes.';
+            nodes.empty.style.display = visibleChanges.length === 0 ? 'block' : 'none';
+            nodes.empty.textContent = view.emptyText;
         }
         if (!nodes.list || visibleChanges.length === 0) {
             return;
         }
 
         for (const entry of visibleChanges) {
-            const selected = state.selectedPatchKey === entry.patchKey;
             const card = document.createElement('article');
-            card.style.border = selected
+            card.style.border = entry.selected
                 ? '1px solid rgba(249, 226, 175, 0.55)'
                 : '1px solid #313244';
-            card.style.background = selected
+            card.style.background = entry.selected
                 ? 'rgba(249, 226, 175, 0.08)'
                 : 'rgba(24, 24, 37, 0.9)';
             card.style.borderRadius = '12px';
@@ -320,7 +261,7 @@ export function createPdfReviewController(
             title.style.gap = '6px';
 
             const heading = document.createElement('div');
-            heading.textContent = summarizeText(entry.currentText || entry.originalText, 72);
+            heading.textContent = entry.headingSummary;
             heading.style.fontSize = '13px';
             heading.style.fontWeight = '700';
             heading.style.color = '#f9e2af';
@@ -353,7 +294,7 @@ export function createPdfReviewController(
             before.style.gap = '4px';
             before.innerHTML = `<div style="font-size:11px;color:#9399b2;">Original</div>`;
             const beforeText = document.createElement('div');
-            beforeText.textContent = summarizeText(entry.originalText, 180);
+            beforeText.textContent = entry.originalSummary;
             beforeText.style.fontSize = '12px';
             beforeText.style.color = '#bac2de';
             beforeText.style.lineHeight = '1.6';
@@ -369,7 +310,7 @@ export function createPdfReviewController(
             current.style.gap = '4px';
             current.innerHTML = `<div style="font-size:11px;color:#9399b2;">Current</div>`;
             const currentText = document.createElement('div');
-            currentText.textContent = summarizeText(entry.currentText, 180);
+            currentText.textContent = entry.currentSummary;
             currentText.style.fontSize = '12px';
             currentText.style.color = '#cdd6f4';
             currentText.style.lineHeight = '1.6';
@@ -408,7 +349,7 @@ export function createPdfReviewController(
             locateButton.style.cursor = locateButton.disabled ? 'not-allowed' : 'pointer';
             locateButton.addEventListener('click', (event) => {
                 event.stopPropagation();
-                state = { ...state, selectedPatchKey: entry.patchKey };
+                renderPanelView(selectReviewPatch(entry.patchKey, currentPage()));
                 void locateChange(entry);
             });
 
@@ -457,8 +398,7 @@ export function createPdfReviewController(
             card.appendChild(current);
             card.appendChild(actions);
             card.addEventListener('click', () => {
-                state = { ...state, selectedPatchKey: entry.patchKey };
-                renderFeed(feed);
+                renderPanelView(selectReviewPatch(entry.patchKey, currentPage()));
             });
 
             nodes.list.appendChild(card);
@@ -466,32 +406,19 @@ export function createPdfReviewController(
     }
 
     async function refresh(): Promise<void> {
-        syncPanelVisibility();
-        if (!state.panelOpen) {
-            return;
-        }
-        const session = deps.getViewerSession();
-        if (!session.path) {
-            clearView('Open a PDF to review pending changes.');
-            return;
-        }
-        const feed = getReviewFeed();
-        renderFeed(feed);
+        const view = readReviewPanelView(currentPage());
+        renderPanelView(view);
     }
 
     async function togglePanel(): Promise<void> {
-        state = {
-            ...state,
-            panelOpen: !state.panelOpen,
-        };
-        syncPanelVisibility();
-        await refresh();
+        const view = toggleReviewPanel(currentPage());
+        renderPanelView(view);
     }
 
     function clear(): void {
-        state = { ...DEFAULT_STATE };
-        clearView();
-        syncPanelVisibility();
+        const view = clearReviewPanel(currentPage());
+        clearView(false);
+        syncPanelVisibility(view);
     }
 
     function initialize(): void {
@@ -499,35 +426,20 @@ export function createPdfReviewController(
         initialized = true;
         const nodes = getNodes();
         nodes.scope?.addEventListener('change', () => {
-            state = {
-                ...state,
-                scope: nodes.scope?.value === 'document' ? 'document' : 'page',
-            };
-            void refresh();
+            const nextScope: ReviewScope = nodes.scope?.value === 'document' ? 'document' : 'page';
+            renderPanelView(setReviewScope(nextScope, currentPage()));
         });
         nodes.search?.addEventListener('input', () => {
-            state = {
-                ...state,
-                query: normalizeText(nodes.search?.value),
-            };
-            void refresh();
+            renderPanelView(setReviewQuery(nodes.search?.value ?? '', currentPage()));
         });
         nodes.search?.addEventListener('keydown', (event) => {
             if (event.key === 'Escape') {
                 event.preventDefault();
-                state = {
-                    ...state,
-                    panelOpen: false,
-                };
-                syncPanelVisibility();
+                renderPanelView(setReviewPanelOpen(false, currentPage()));
             }
         });
         nodes.close?.addEventListener('click', () => {
-            state = {
-                ...state,
-                panelOpen: false,
-            };
-            syncPanelVisibility();
+            renderPanelView(setReviewPanelOpen(false, currentPage()));
         });
         nodes.acceptAll?.addEventListener('click', () => {
             const shouldAcceptAll = window.confirm('接受所有待审变更？');
@@ -541,7 +453,7 @@ export function createPdfReviewController(
                 void rejectAllChanges();
             }
         });
-        syncPanelVisibility();
+        syncPanelVisibility(readReviewPanelView(currentPage()));
     }
 
     return {

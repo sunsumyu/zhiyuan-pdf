@@ -1,4 +1,5 @@
 pub mod caret_geometry;
+pub mod diff;
 pub mod editable_segments;
 pub mod glyph_layout;
 pub mod index_convert;

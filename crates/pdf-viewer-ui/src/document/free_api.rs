@@ -59,3 +59,15 @@ pub fn read_viewer_session() -> JsValue {
 pub fn set_viewer_document(path: Option<String>, page_count: u16, initial_zoom: f32) {
     viewer_controller::set_document(path, page_count, initial_zoom);
 }
+
+#[wasm_bindgen(js_name = "computeTextDiff")]
+pub fn compute_text_diff(original_text: &str, next_text: &str) -> JsValue {
+    let tokens = pdf_viewer_core::text::diff::build_diff_tokens(original_text, next_text);
+    to_value(&tokens).unwrap_or(JsValue::NULL)
+}
+
+#[wasm_bindgen(js_name = "countTextDiffStats")]
+pub fn count_text_diff_stats(original_text: &str, next_text: &str) -> JsValue {
+    let stats = pdf_viewer_core::text::diff::count_diff_stats(original_text, next_text);
+    to_value(&stats).unwrap_or(JsValue::NULL)
+}

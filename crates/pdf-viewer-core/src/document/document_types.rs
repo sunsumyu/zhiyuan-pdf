@@ -15,8 +15,6 @@ use serde::{Deserialize, Serialize};
 pub enum DocumentError {
     /// Input payload failed to deserialize or had illegal values.
     InvalidInput { field: String, reason: String },
-    /// The requested method is reserved but not yet implemented.
-    NotImplemented { method: String },
     /// IO failure when reading / writing document bytes.
     IoError { message: String },
     /// Unrecoverable internal error.

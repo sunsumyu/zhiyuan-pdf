@@ -1,19 +1,26 @@
-import { describe, it, expect } from 'vitest';
-
-// countDiffStats is the only function we need; createDiffPreview touches the DOM
-// (document.createElement) so we can't test it in node. We exercise the pure
-// diff-tokenizer indirectly via countDiffStats.
-
+import { beforeAll, describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import * as wasmExports from '../../crates/pdf-viewer-ui/pkg/pdf_viewer_ui';
+import { installWasmModuleForNodeTest } from '../bridge/shared/wasm_loader';
 import { countDiffStats } from '../bridge/ai/resume_ai_diff_preview';
 
-describe('diff preview (resume_ai_diff_preview)', () => {
+beforeAll(() => {
+  const wasmBytes = readFileSync(
+    resolve(__dirname, '../../crates/pdf-viewer-ui/pkg/pdf_viewer_ui_bg.wasm'),
+  );
+  wasmExports.initSync({ module: wasmBytes });
+  installWasmModuleForNodeTest(wasmExports);
+});
+
+describe('diff preview (resume_ai_diff_preview backed by Rust core::text::diff)', () => {
   describe('countDiffStats', () => {
     it('reports zero added/removed for identical strings', () => {
       expect(countDiffStats('hello', 'hello')).toEqual({ added: 0, removed: 0 });
     });
 
     it('reports pure addition (empty original)', () => {
-      // tokenizeForDiff groups consecutive ASCII alphanum into one token
+      // tokenize_for_diff groups consecutive ASCII alphanum into one token
       expect(countDiffStats('', 'abc')).toEqual({ added: 1, removed: 0 });
     });
 

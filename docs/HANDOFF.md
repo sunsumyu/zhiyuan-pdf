@@ -4,6 +4,40 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-29（二）— 收回 TS 侧 Review 状态与文本 Diff 至 Rust 并补齐 `EditorSession`（ADR-0052）
+
+- **立项**：承接用户追问「你有把 TS 侧的功能收回 Rust 侧吗」与架构深化审计 §Candidate 4，
+  按 `docs/architecture-principles.md` §3 & §5（TS 只做宿主 DOM 适配，不持有领域状态、
+  不做文本切分与坐标计算）清查 `src/bridge/` 并执行收回。
+- **取证**：
+  1. `src/bridge/review/pdf_review_controller.ts` 在 JS 闭包中维护 `ReviewUiState`
+     （`panelOpen`、`scope`、`query`、`selectedPatchKey`），并在 TS 侧手写
+     `matchesReviewQuery`、`computeVisibleChanges` 与 `summarizeText`；同时
+     `review_wasm_facade.ts` 的 `locateChange` 调用不存在的 `locate_review_change`
+     WASM 导出，且 `ReviewSession::accept` / `reject` 序列化裸 `bool` 导致 TS 侧
+     `result?.changed` 恒为 `undefined`。
+  2. `src/bridge/ai/resume_ai_diff_preview.ts` 在 TS 侧实现中日韩/ASCII 分词
+     `tokenizeForDiff`、二维 LCS 动态规划表 `buildDiffTokens` 与 `countDiffStats`。
+  3. `crates/pdf-viewer-ui/src/editor/editor_api/session.rs` 存在 14 个返回
+     `EditorError::NotImplemented` 的方法：其中 8 个（`clientToPage`、`pageToClient`、
+     `getTextContent`、`copy`、`cut`、`paste`、`exportPatch`、`importPatch`）在 Rust
+     底层已有实现却未接线；其余 6 个（`addTextBlock`、`deleteTextBlock`、
+     `resizeTextBlock`、`moveTextBlock`、`getTextLines`、`getCharRects`）无调用者且无
+     PDF 模型支撑。
+- **红灯契约先行**：`src/__tests__/rust_sovereignty_and_editor_session_completion.test.ts`
+  4 例（`pdf_review_controller.ts` 与 `review_wasm_facade.ts` 零本地状态/过滤与
+  `ReviewSession` 导出 8 个面板/定位方法、`core/src/text/diff.rs` 收回分词与 LCS diff、
+  `EditorSession` 零 `NotImplemented` 并清退 6 个无支撑桩、核心错误枚举移除
+  `NotImplemented` 分支）。**实现前 4 红 → 实现后 4/4 绿**。
+- **最小实现**：新增 `crates/pdf-viewer-core/src/text/diff.rs`（含 3 项单测）并导出
+  `computeTextDiff` / `countTextDiffStats`；扩展 `review_types.rs`（含单测）、
+  `ui_state_store.rs`、`review_store.rs`、`review_api.rs` 收回 Review 面板状态、过滤、
+  摘要与 `locate`；在 `EditorSession` 接入 8 个真实 Rust 方法并清退 6 个死桩；升级
+  `src/__tests__/resume_ai_diff_preview.test.ts` 直接加载真实 WASM 二进制跑通 8 项单测。
+- **门禁**：core **289**（285+4） / clippy 双目标 **0 warning** / wasm 契约 **29** /
+  vitest **51 文件 270 例**（266+4）/ tsc 0 / TS 构建 0。
+- **工作区外部改动**：`rag-ingest` 在制品仍未触碰。
+
 ## 会话 2026-10-29 — 收敛 Find 域单一状态权威并补齐 `FindSession` 门面（ADR-0051）
 
 - **立项**：承接架构深化审计 §Candidate 3——Find 域同时存在三份查找状态
@@ -1331,6 +1365,7 @@ npm run e2e -- --spec "tests/e2e/specs/zoom_*.spec.ts"
 | 0049 | `core/persistence/patch_store.rs` 全局 `RwLock` 与翻页预取逻辑越界 + `wasm_facade.rs` 3 个函数级独立 `QUALITY_SM` 状态机断裂 + 4 个死模块 → 纯化 `patch_store`、清退死模块与 6 个 `renderFacade*Quality*` 死导出、修复 wasm mtime 哨兵 |
 | 0050 | `editor_store.rs` 与 `session.rs` 双编辑器状态机在翻页/重置时失步死锁 + `open_region` 顺序缺陷 → `EDITOR_MODE_STATE` 单一事实源派生 `SessionState` 与 `active_block_id` |
 | 0051 | `find_store.rs` + `host_find_store.rs` + `core/render/find_state.rs` 三份查找状态翻页清空/关文档泄漏 + `FindSession` 漏导出 4 个核心方法 → `find_store` 单一状态权威 + 补齐 `FindSession` 10 方法 + 清退 `controller_facade` 与 6 个死 `searchFacade*` 导出 |
+| 0052 | TS 侧滞留 Review 面板状态/过滤与 `resume_ai_diff_preview.ts` 分词/LCS diff + `ReviewSession` 缺失 `locate` 且 `accept`/`reject` 返回裸 `bool` + `EditorSession` 14 个 `NotImplemented` 桩 → 收回 Review 面板与文本 Diff 至 Rust、接入 `EditorSession` 8 个真实实现并清退 6 个死桩 |
 
 更早（ADR 编号前）：2026-09-27 瓦片遮蔽根因（旧 zoom 瓦片盖住 canvas）→
 `docs/bug-postmortems/zoom-frame-analysis-2026-09-27.md`；2026-09-28 双重

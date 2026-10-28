@@ -1,20 +1,19 @@
-//! Comment / Review session host snapshot store.
-//!
-//! 该文件原位于 `viewer/review_store.rs`，但被 `comment/` 与 `review/` 两个域共用，
-//! 强制它们 `use crate::viewer::review_store::*` 违反域自包含。已迁移至 review 域。
+//! Comment & Change-Review session host snapshot store.
 //!
 //! 服务对象：
-//! - `comment::comment_api::CommentManager` 读写评论目标快照
-//! - `review::review_api::ReviewSession`（未来）读写审阅 panel 状态
+//! - `comment::comment_api::CommentManager` 读写评论目标快照 (`COMMENT_REVIEW_SESSION`)
+//! - `review::review_api::ReviewSession` 读写待审变更面板状态 (`CHANGE_REVIEW_PANEL_STATE`)
 
 use std::cell::RefCell;
 
-// Re-export pure data structures from core.
+pub use pdf_viewer_core::persistence::review_types::{ReviewPanelScope, ReviewPanelState};
 pub use pdf_viewer_core::render::comment_review_state::*;
 
 thread_local! {
     pub static COMMENT_REVIEW_SESSION: RefCell<HostCommentReviewSession> =
         RefCell::new(HostCommentReviewSession::default());
+    pub static CHANGE_REVIEW_PANEL_STATE: RefCell<ReviewPanelState> =
+        RefCell::new(ReviewPanelState::default());
 }
 
 pub fn clear_comment_review_session() {
@@ -70,4 +69,66 @@ pub fn select_comment_review_comment(
     update_comment_review_session(|session| {
         session.selected_comment_id = selected_comment_id;
     })
+}
+
+// ── Change-Review Panel State (ReviewSession) ───────────────────
+
+pub fn clear_change_review_panel_state() -> ReviewPanelState {
+    let next = ReviewPanelState::default();
+    CHANGE_REVIEW_PANEL_STATE.with(|state| {
+        *state.borrow_mut() = next.clone();
+    });
+    next
+}
+
+pub fn read_change_review_panel_state() -> ReviewPanelState {
+    CHANGE_REVIEW_PANEL_STATE.with(|state| state.borrow().clone())
+}
+
+fn update_change_review_panel_state(
+    update: impl FnOnce(&mut ReviewPanelState),
+) -> ReviewPanelState {
+    CHANGE_REVIEW_PANEL_STATE.with(|state| {
+        let mut s = state.borrow_mut();
+        update(&mut s);
+        s.clone()
+    })
+}
+
+pub fn set_change_review_panel_open(panel_open: bool) -> ReviewPanelState {
+    update_change_review_panel_state(|state| {
+        state.panel_open = panel_open;
+    })
+}
+
+pub fn toggle_change_review_panel() -> ReviewPanelState {
+    update_change_review_panel_state(|state| {
+        state.panel_open = !state.panel_open;
+    })
+}
+
+pub fn set_change_review_scope(scope: ReviewPanelScope) -> ReviewPanelState {
+    update_change_review_panel_state(|state| {
+        state.scope = scope;
+    })
+}
+
+pub fn set_change_review_query(query: String) -> ReviewPanelState {
+    update_change_review_panel_state(|state| {
+        state.query = query.trim().to_string();
+    })
+}
+
+pub fn select_change_review_patch(selected_patch_key: Option<String>) -> ReviewPanelState {
+    update_change_review_panel_state(|state| {
+        state.selected_patch_key = selected_patch_key;
+    })
+}
+
+pub fn clear_selected_patch_if_matches(patch_key: &str) {
+    let _ = update_change_review_panel_state(|state| {
+        if state.selected_patch_key.as_deref() == Some(patch_key) {
+            state.selected_patch_key = None;
+        }
+    });
 }
