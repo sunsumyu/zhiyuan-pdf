@@ -3,6 +3,7 @@ import type { RenderScheduler } from '../render/render_scheduler';
 import { emitPdfDiagnostic } from '../shared/diagnostics';
 import { getDocumentSession } from '../shared/session_singletons';
 import type { WasmModule } from '../shared/wasm_loader';
+import { invalidateViewportGeometry } from '../viewer/viewport_geometry';
 
 // ── DocumentSession bridge (P1 of session-API plan) ─────────────────────────
 //
@@ -72,6 +73,7 @@ export function createPdfDocumentRuntime(deps: CreatePdfDocumentRuntimeDeps): Pd
     }
 
     async function openTextPdfFlow(path: string): Promise<void> {
+        invalidateViewportGeometry();
         emitPdfDiagnostic('DOC', 'openTextPdfFlow.start', { path });
         await deps.ensureWasmInitialized();
         emitPdfDiagnostic('DOC', 'openTextPdfFlow.wasmReady', { path });

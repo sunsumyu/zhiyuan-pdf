@@ -4,6 +4,28 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-29（五）— 视口几何响应式失效、非手势渲染几何提交与页面水平居中闭环（ADR-0055）
+
+- **立项**：承接用户反馈与截图（2048x1089.60 分辨率窗口下 PDF 偏左不居中，左侧仅留白约 180px，右侧留下近 1000px 空白），要求「分析并修复不居中的问题，并实际点击打开pdf测试」。
+- **取证（`docs/bug-postmortems/2026-10-29-viewport-centering-and-open-pdf.md`）**：
+  1. `ViewportGeometry` 闭包缓存锁死在启动瞬间的 960x696，打开文档（`openTextPdfFlow`）时从未调用 `invalidateViewportGeometry()`。
+  2. 缺乏全局 `resize` 监听与重排触发机制；侧栏 300ms CSS 过渡动画结束时无联动。
+  3. `render_flow.ts` 在位图无需重新光栅化（`!scheduled`）时，原逻辑仅在 `renderReason === 'zoom'` 时才执行 `commitRenderedFrame`，非 zoom 渲染即使算出了新居中偏移也未提交到 DOM。
+  4. Rust 端 `plan_builder.rs` 的光标锚定 `anchored` 误作用于非 zoom 场景，导致首帧 182.5px 偏移永久覆盖实时居中计算。
+- **红灯契约先行**：
+  - `src/__tests__/viewport_centering_contract.test.ts` 3 例（覆盖失效重测、居中偏移计算、响应式 resize 绑定；修复前红，修复后绿）。
+  - 实机 E2E 规格 `tests/e2e/specs/desktop_open_and_centering.spec.ts` 3 例（打开真实 PDF 居中、折叠侧栏自动对齐、动态缩放窗口响应式居中）。
+- **最小实现**：
+  - `src/bridge/viewer/viewport_resize.ts`：封装 `bindResponsiveViewportResize`，统一监听 window `resize` 与滚动容器的 `ResizeObserver`，防抖失效视口并通知渲染调度器。
+  - `src/bridge/render/render_flow.ts`：补齐 `!scheduled && plan` 在 `renderReason === 'default'` 时的 `commitRenderedFrame` 提交。
+  - `crates/pdf-viewer-ui/src/present/plan_builder.rs`：明确 `anchored` 仅限 `render_reason == "zoom"` 生效；非 zoom 渲染始终以 `compute_viewport_layout_result` 实时水平居中。
+  - `src/main.ts` & `src/bridge/document/pdf_document_runtime.ts`：打开 PDF 与侧栏 `transitionend` 触发失效与重排。
+- **门禁**：
+  - `npx vitest run src/__tests__/`：54 files / 282 passed
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npm run wasm:pdf-viewer-ui` + `npm run e2e:build`：构建通过
+  - `npm run e2e -- --spec "tests/e2e/specs/desktop_open_and_centering.spec.ts"`：3 passed（实机 WebView2 居中测量 delta 严格为 0px）
+
 ## 会话 2026-10-29（四）— 桌面端交互完整性、API Key 配置宿主对齐与快捷键闭环（ADR-0054）
 
 - **立项**：承接用户指令「继续测试bug」及「继续」，使用 WebView2 实机探针全面探测桌面端未建/已建模块交互，定位并修复 5 项阻断体验的缺陷。

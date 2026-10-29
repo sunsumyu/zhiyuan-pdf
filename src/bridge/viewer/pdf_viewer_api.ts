@@ -94,6 +94,10 @@ export class PdfViewerAPI {
         this.deps.resetPdfViewerState();
     }
 
+    async renderCurrentPage(reason?: RenderReason): Promise<void> {
+        await this.deps.renderCurrentPage(reason);
+    }
+
     // === Page Navigation ===
 
     async prevPage(): Promise<void> {

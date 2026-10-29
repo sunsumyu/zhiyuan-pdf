@@ -44,16 +44,28 @@ pub fn build_frame_plan_result(
         viewport_width,
         viewport_height,
     );
-    let anchored = zoom_state
-        .visual_layout
-        .as_ref()
-        .filter(|visual| (visual.display_zoom - render.display_zoom).abs() < 0.001);
+    let anchored = if render_reason == "zoom" {
+        zoom_state
+            .visual_layout
+            .as_ref()
+            .filter(|visual| (visual.display_zoom - render.display_zoom).abs() < 0.001)
+    } else {
+        None
+    };
     let content_left = anchored
         .map(|visual| visual.content_left)
         .unwrap_or(layout.content_left);
     let content_top = anchored
         .map(|visual| visual.content_top)
         .unwrap_or(layout.content_top);
+
+    if render_reason != "zoom" {
+        zoom_state.visual_layout = Some(pdf_viewer_core::render::zoom::state::VisualLayoutState {
+            display_zoom: render.display_zoom,
+            content_left,
+            content_top,
+        });
+    }
     let (host_width, host_height) = (layout.host_width, layout.host_height);
     let scroll_left = request.scroll_left.max(0.0);
     let scroll_top = request.scroll_top.max(0.0);

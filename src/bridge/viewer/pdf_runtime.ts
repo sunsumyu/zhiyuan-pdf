@@ -25,6 +25,8 @@ import { logPdfLayoutTrace } from '../render/layout_trace';
 import { emitPdfDiagnostic } from '../shared/diagnostics';
 import { getPdfViewerAPI } from './pdf_viewer_api';
 import { createLayoutSync } from './pdf_layout_sync';
+import { invalidateViewportGeometry } from './viewport_geometry';
+import { bindResponsiveViewportResize } from './viewport_resize';
 import {
     clampZoom,
     DEFAULT_PAGE_HEIGHT,
@@ -627,6 +629,7 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
     }
 
     async function openTextPdfFlow(path: string): Promise<void> {
+        invalidateViewportGeometry();
         isNewDocument = true; // Mark as a new document so we run auto fit-to-width on first render
         clearRasterImageCache();
         await documentRuntime.openTextPdfFlow(path);
@@ -649,6 +652,11 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
     }
 
 
+
+    bindResponsiveViewportResize({
+        requestRender: () => renderScheduler.requestRender('default', 'default'),
+        invalidate: invalidateViewportGeometry,
+    });
 
     return {
         ensureWasmInitialized,

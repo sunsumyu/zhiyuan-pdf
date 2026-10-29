@@ -41,6 +41,7 @@ async function init() {
 
     const handleFileOpen = async (filePath: string) => {
         try {
+            invalidateViewportGeometry();
             await api()?.openPdfFile(filePath);
             pathSpan!.textContent = filePath;
         } catch (err) {
@@ -232,8 +233,15 @@ async function init() {
         });
     });
 
+    const sidebar = document.getElementById('pdf-sidebar-left');
+    sidebar?.addEventListener('transitionend', (e) => {
+        if (e.target === sidebar) {
+            invalidateViewportGeometry();
+            void api()?.renderCurrentPage?.();
+        }
+    });
+
     document.getElementById('pdf-sidebar-toggle-btn')?.addEventListener('click', () => {
-        const sidebar = document.getElementById('pdf-sidebar-left');
         if (sidebar) {
             const isCollapsed = sidebar.classList.toggle('collapsed');
             sidebar.style.width = isCollapsed ? '0px' : 'var(--sidebar-width)';
@@ -241,6 +249,7 @@ async function init() {
             // ADR-0014: this changes the scroll container's width — the cached
             // viewport geometry must be re-measured.
             invalidateViewportGeometry();
+            void api()?.renderCurrentPage?.();
         }
     });
 

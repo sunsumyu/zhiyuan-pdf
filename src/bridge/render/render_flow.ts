@@ -685,25 +685,29 @@ export function createRenderFlow(deps: RenderFlowDeps) {
             });
         }
 
-        // Settled-zoom state convergence: when the pipeline declines to render
-        // (the committed base layer is within its 2% reuse tolerance of the
-        // target), the plan still carries target-zoom geometry and the zoom
-        // state must converge to target. Without this, lastRenderedZoom and
-        // the container box stay at the last reknock zoom forever (no further
-        // frames are scheduled after settle).
-        if (
-            !scheduled &&
-            renderReason === 'zoom' &&
-            plan &&
-            plan.previewSettled &&
-            Math.abs(plan.displayZoom - effectiveZoom) < 0.001
-        ) {
-            logRenderFlow('render-current-page.zoom-state-commit', {
-                zoom: effectiveZoom,
-                planDisplayZoom: plan.displayZoom,
-                planRenderZoom: plan.renderZoom,
-            });
-            deps.commitRenderedFrame(plan);
+        // Settled-zoom and viewport-resize layout convergence:
+        // When the pipeline declines to schedule a new bitmap render (the base layer
+        // bitmap is reusable, or only the viewport size/sidebar changed), the plan
+        // still carries updated geometry (hostWidth/contentLeft) that must be applied.
+        // Without this, contentLeft and container box stay at stale dimensions forever.
+        if (!scheduled && plan) {
+            const isSettledZoom =
+                renderReason === 'zoom' &&
+                plan.previewSettled &&
+                Math.abs(plan.displayZoom - effectiveZoom) < 0.001;
+            const isLayoutGeometryRefresh = renderReason === 'default';
+
+            if (isSettledZoom || isLayoutGeometryRefresh) {
+                logRenderFlow('render-current-page.layout-geometry-commit', {
+                    zoom: effectiveZoom,
+                    reason: renderReason,
+                    planDisplayZoom: plan.displayZoom,
+                    planRenderZoom: plan.renderZoom,
+                    contentLeft: plan.contentLeft,
+                    hostWidth: plan.hostWidth,
+                });
+                deps.commitRenderedFrame(plan);
+            }
         }
         lastVisibleSurface = null;
         lastRenderedPageIndex = null;
