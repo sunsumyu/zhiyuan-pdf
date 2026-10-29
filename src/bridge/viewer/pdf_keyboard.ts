@@ -4,6 +4,9 @@ export type PdfKeyboardShortcutDeps = {
     isTextEditEnabled: () => boolean;
     getScrollContainer: () => HTMLElement | null;
     openFind: () => void;
+    closeFind?: () => void;
+    exitTextEditMode?: () => void;
+    save?: () => void;
     undo: () => void;
     redo: () => void;
     toggleBold: () => void;
@@ -39,6 +42,17 @@ export function createPdfKeyboardShortcutHandler(
     deps: PdfKeyboardShortcutDeps,
 ): (event: KeyboardEvent) => void {
     return (event: KeyboardEvent) => {
+        // --- Escape: exit find or text-edit mode ---
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (deps.closeFind) deps.closeFind();
+            if (deps.isTextEditEnabled() && deps.exitTextEditMode) {
+                deps.exitTextEditMode();
+            }
+            return;
+        }
+
         // --- Page navigation with arrow keys / PageUp / PageDown ---
         if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
             const navKey = event.key;
@@ -79,6 +93,13 @@ export function createPdfKeyboardShortcutHandler(
             deps.openFind();
             return;
         }
+        if (key === 's' && !event.shiftKey) {
+            if (!isPdfViewerKeyboardScope(deps.getScrollContainer)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            deps.save?.();
+            return;
+        }
         if (key === 'b' && !event.shiftKey) {
             if (!isPdfViewerKeyboardScope(deps.getScrollContainer)) return;
             event.preventDefault();
@@ -116,4 +137,3 @@ export function createPdfKeyboardShortcutHandler(
         }
     };
 }
-

@@ -251,4 +251,106 @@ describe('Desktop UI controls end-to-end wiring (ADR-0053)', () => {
             highlightBtn?.click();
         });
     });
+
+    it('toggles API key editor in AI panel and collapses on cancel (ADR-0054)', async () => {
+        const result = await browser.execute(() => {
+            const toggleBtn = document.getElementById('pdf-ai-toggle-btn') as HTMLButtonElement | null;
+            const editKeyBtn = document.getElementById('pdf-ai-key-edit-btn') as HTMLButtonElement | null;
+            const cancelKeyBtn = document.getElementById('pdf-ai-cancel-key-edit') as HTMLButtonElement | null;
+            const keyEditor = document.getElementById('pdf-ai-key-editor') as HTMLElement | null;
+            const keySummary = document.getElementById('pdf-ai-key-summary') as HTMLElement | null;
+
+            // Open AI panel
+            toggleBtn?.click();
+
+            // Click Edit
+            editKeyBtn?.click();
+            const afterEdit = {
+                editorDisplay: keyEditor ? getComputedStyle(keyEditor).display : '',
+                summaryDisplay: keySummary ? getComputedStyle(keySummary).display : '',
+            };
+
+            // Click Cancel
+            cancelKeyBtn?.click();
+            const afterCancel = {
+                editorDisplay: keyEditor ? getComputedStyle(keyEditor).display : '',
+            };
+
+            // Close panel
+            toggleBtn?.click();
+            return { afterEdit, afterCancel };
+        });
+
+        if (result.afterEdit.editorDisplay !== 'flex') {
+            throw new Error(`Expected key editor display 'flex', got '${result.afterEdit.editorDisplay}'`);
+        }
+        if (result.afterEdit.summaryDisplay !== 'none') {
+            throw new Error(`Expected key summary display 'none', got '${result.afterEdit.summaryDisplay}'`);
+        }
+    });
+
+    it('switches sidebar tabs between Thumbnails, Outline, and Bookmarks cleanly (ADR-0054)', async () => {
+        const result = await browser.execute(() => {
+            const tabs = Array.from(document.querySelectorAll('.sidebar-tab')) as HTMLButtonElement[];
+            const container = document.getElementById('pdf-thumbnails-container');
+
+            // Click Outline (index 1)
+            tabs[1]?.click();
+            const outlineActive = tabs[1]?.classList.contains('active');
+            const outlineText = container?.textContent ?? '';
+
+            // Click Bookmarks (index 2)
+            tabs[2]?.click();
+            const bookmarksActive = tabs[2]?.classList.contains('active');
+            const bookmarksText = container?.textContent ?? '';
+
+            // Click Thumbnails (index 0)
+            tabs[0]?.click();
+            const thumbnailsActive = tabs[0]?.classList.contains('active');
+
+            return {
+                outlineActive,
+                outlineText,
+                bookmarksActive,
+                bookmarksText,
+                thumbnailsActive,
+            };
+        });
+
+        if (!result.outlineActive || !result.outlineText.includes('outline')) {
+            throw new Error(`Outline tab failed to activate or display outline notice: ${JSON.stringify(result)}`);
+        }
+        if (!result.bookmarksActive || !result.bookmarksText.includes('bookmarks')) {
+            throw new Error(`Bookmarks tab failed to activate or display bookmarks notice: ${JSON.stringify(result)}`);
+        }
+        if (!result.thumbnailsActive) {
+            throw new Error(`Thumbnails tab failed to re-activate: ${JSON.stringify(result)}`);
+        }
+    });
+
+    it('triggers non-blocking feedback on Print and Draw buttons without hanging (ADR-0054)', async () => {
+        const result = await browser.execute(() => {
+            const printBtn = document.getElementById('pdf-print-btn') as HTMLButtonElement | null;
+            const drawBtn = document.getElementById('pdf-draw-btn') as HTMLButtonElement | null;
+            const pathSpan = document.getElementById('file-path') as HTMLElement | null;
+
+            printBtn?.click();
+            const printNotice = pathSpan?.textContent ?? '';
+
+            drawBtn?.click();
+            const drawNotice = pathSpan?.textContent ?? '';
+
+            // Restore Select mode
+            document.getElementById('pdf-select-mode-btn')?.click();
+
+            return { printNotice, drawNotice };
+        });
+
+        if (!result.printNotice.includes('Print feature coming soon')) {
+            throw new Error(`Expected non-blocking print notice, got '${result.printNotice}'`);
+        }
+        if (!result.drawNotice.includes('Drawing tool coming soon')) {
+            throw new Error(`Expected non-blocking draw notice, got '${result.drawNotice}'`);
+        }
+    });
 });

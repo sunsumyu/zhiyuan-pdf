@@ -94,10 +94,11 @@ export function setResumeAiStatus(text: string, tone: StatusTone): void {
 export function syncResumeAiApiKeySection(isEditingApiKey: boolean): void {
   const apiKeyInput = getElement<HTMLInputElement>('pdf-ai-api-key');
   const keyEditor = getElement<HTMLElement>('pdf-ai-key-editor');
+  const keySummaryContainer = getElement<HTMLElement>('pdf-ai-key-summary');
   const keyCompactActions = getElement<HTMLElement>('pdf-ai-key-compact-actions');
   const keySummary = getElement<HTMLElement>('pdf-ai-key-summary-inline');
   const cancelKeyEditButton = getElement<HTMLButtonElement>('pdf-ai-cancel-key-edit');
-  if (!apiKeyInput || !keyEditor || !keyCompactActions || !keySummary || !cancelKeyEditButton) {
+  if (!apiKeyInput || !keyEditor || !keySummary || !cancelKeyEditButton) {
     return;
   }
 
@@ -106,7 +107,11 @@ export function syncResumeAiApiKeySection(isEditingApiKey: boolean): void {
   const showEditor = isEditingApiKey || !hasKey;
 
   keyEditor.style.display = showEditor ? 'flex' : 'none';
-  keyCompactActions.style.display = showEditor ? 'none' : 'inline-flex';
+  if (keyCompactActions) {
+    keyCompactActions.style.display = showEditor ? 'none' : 'inline-flex';
+  } else if (keySummaryContainer) {
+    keySummaryContainer.style.display = showEditor ? 'none' : 'flex';
+  }
   cancelKeyEditButton.style.display = hasKey ? 'inline-flex' : 'none';
   keySummary.textContent = hasKey ? '已配置' : '未配置 Gemini API Key';
 }

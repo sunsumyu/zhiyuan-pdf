@@ -4,6 +4,24 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-29（四）— 桌面端交互完整性、API Key 配置宿主对齐与快捷键闭环（ADR-0054）
+
+- **立项**：承接用户指令「继续测试bug」及「继续」，使用 WebView2 实机探针全面探测桌面端未建/已建模块交互，定位并修复 5 项阻断体验的缺陷。
+- **取证（`docs/bug-postmortems/2026-10-29-desktop-ui-interaction-defects.md`）**：
+  1. AI 助手 API Key 编辑框永久无法呼出：`syncResumeAiApiKeySection` 因寻找不存在的 `#pdf-ai-key-compact-actions` 提前返回，阻断配置。
+  2. 左侧边栏 Tab 按钮（Thumbnails / Outline / Bookmarks）无点击监听，点击不切换样式与内容。
+  3. 全局快捷键缺失 `Ctrl+S`（保存）与 `Escape`（退出编辑 / 取消查找）。
+  4. Print 与 Draw 按钮使用原生模态 `window.alert` 锁死渲染主线程。
+  5. AI 助手输入框高度未在发送/清空后重置。
+- **红灯契约先行**：`src/__tests__/desktop_ui_interactions_contract.test.ts` 4 例（修复前 3 红，修复后 4/4 全绿）+ 实机 E2E 规格 `tests/e2e/specs/desktop_ui_controls.spec.ts` 扩展 3 例（共 8 例全绿）。
+- **最小实现**：
+  - `src/bridge/ai/resume_ai_panel_state_view.ts`：以 `#pdf-ai-key-summary` 为宿主对齐，解决无 compact-actions 时的早退。
+  - `src/bridge/viewer/pdf_keyboard.ts` & `src/bridge/viewer/pdf_runtime.ts`：补齐 `Ctrl+S`、`Escape` 并接通 `save`、`closeFind`、`exitTextEditMode`。
+  - `src/main.ts`：接入 `.sidebar-tab` 切换，并将 Print / Draw 改为非阻塞状态通知。
+- **门禁**：
+  - `npx vitest run src/__tests__/`：53 files / 279 passed
+  - `npm run e2e:build` + `npm run e2e -- --spec "tests/e2e/specs/desktop_ui_controls.spec.ts"`：8 passed (WebView2 实机全绿)
+
 ## 会话 2026-10-29（三）— 桌面端实机 E2E 界面测试取证与 7 项 UI 接线缺陷修复（ADR-0053）
 
 - **立项**：承接用户指令「运行桌面端并进行界面测试，找出 bug」及确认「同意」，先通过 `npm run e2e:build` 构建桌面端 `target/debug/pdf-viewer-standalone.exe`，在真实 Tauri + WebView2 窗口中对所有工具栏/面板控件执行交互取证，定位并修复 7 项桌面端 UI 缺陷。
@@ -1390,6 +1408,7 @@ npm run e2e -- --spec "tests/e2e/specs/zoom_*.spec.ts"
 | 0051 | `find_store.rs` + `host_find_store.rs` + `core/render/find_state.rs` 三份查找状态翻页清空/关文档泄漏 + `FindSession` 漏导出 4 个核心方法 → `find_store` 单一状态权威 + 补齐 `FindSession` 10 方法 + 清退 `controller_facade` 与 6 个死 `searchFacade*` 导出 |
 | 0052 | TS 侧滞留 Review 面板状态/过滤与 `resume_ai_diff_preview.ts` 分词/LCS diff + `ReviewSession` 缺失 `locate` 且 `accept`/`reject` 返回裸 `bool` + `EditorSession` 14 个 `NotImplemented` 桩 → 收回 Review 面板与文本 Diff 至 Rust、接入 `EditorSession` 8 个真实实现并清退 6 个死桩 |
 | 0053 | 桌面端 7 项 UI 接线缺陷（AI 按钮双监听器自关+乱码、缩放 `±` 按钮 `.toFixed(2)` 致下拉框空白与 `NaN` 重置、查找栏 DOM ID 失配与缺 `#pdf-search-overlay`、`#format-toolbar` 永久禁用与模式失步、页码输入无响应、高亮按钮占位弹窗、侧边栏折叠溢出）→ 单写者委派收口 + 查找/标注覆盖层宿主挂载 + WebView2 E2E 回归门禁 |
+| 0054 | 桌面端 5 项交互缺陷（AI Key 编辑器因缺少 `#pdf-ai-key-compact-actions` 早退无法展开、左侧边栏 Tab 按钮无事件假死、快捷键缺失 `Ctrl+S` 与 `Escape`、Print/Draw 模态 alert 锁死主线程、AI 输入框高度未重置）→ 宿主对齐 + Tab 视图切换 + 快捷键闭环 + 非阻塞提示 |
 
 更早（ADR 编号前）：2026-09-27 瓦片遮蔽根因（旧 zoom 瓦片盖住 canvas）→
 `docs/bug-postmortems/zoom-frame-analysis-2026-09-27.md`；2026-09-28 双重
