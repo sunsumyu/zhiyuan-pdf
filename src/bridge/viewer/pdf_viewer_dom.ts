@@ -66,6 +66,12 @@ export function showEmptyDocumentState(): void {
     }
     if (emptyState) emptyState.style.display = 'flex';
     if (pageIndicator) pageIndicator.textContent = 'Page 0 / 0';
+    const pageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+    if (pageInput) pageInput.value = '1';
+    const totalPages = document.getElementById('pdf-total-pages');
+    if (totalPages) totalPages.textContent = '0';
+    const filePath = document.getElementById('file-path');
+    if (filePath) filePath.textContent = 'No file selected';
 }
 
 export function syncZoomSelect(zoomState: PdfZoomSnapshot): void {

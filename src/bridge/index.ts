@@ -71,6 +71,7 @@ registerPdfViewerAPI({
     geometryProbe: runtime.geometryProbe,
     prefetchAdjacentPreviews: (path, currentPage, pageCount) =>
         runtime.prefetchAdjacentPreviews(path, currentPage, pageCount),
+    sidebarController: runtime.sidebarController,
 });
 
 bindSaveFocusGuard();

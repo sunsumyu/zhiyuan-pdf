@@ -25,6 +25,7 @@ import { logPdfLayoutTrace } from '../render/layout_trace';
 import { emitPdfDiagnostic } from '../shared/diagnostics';
 import { getPdfViewerAPI } from './pdf_viewer_api';
 import { createLayoutSync } from './pdf_layout_sync';
+import { createPdfSidebarController, type PdfSidebarController } from './pdf_sidebar';
 import { invalidateViewportGeometry } from './viewport_geometry';
 import { bindResponsiveViewportResize } from './viewport_resize';
 import {
@@ -53,6 +54,7 @@ type ZoomStateSnapshot = {
 };
 
 export type PdfViewerRuntime = {
+    sidebarController: PdfSidebarController;
     ensureWasmInitialized: typeof ensureWasmInitialized;
     getWasmApi: () => WasmModule;
     viewerSession: ReturnType<typeof createViewerSessionAdapter>;
@@ -93,6 +95,25 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
     });
     const pagePresentationRuntime = createPagePresentationRuntimeAdapter({
         getWasmApi: () => getWasmApi(),
+    });
+    const sidebarController = createPdfSidebarController({
+        getContainer: () => document.getElementById('pdf-thumbnails-container'),
+        getSidebarElement: () => document.getElementById('pdf-sidebar-left'),
+        goToPage: async (pageIndex) => {
+            const api = getPdfViewerAPI();
+            if (api) {
+                await api.goToPage(pageIndex);
+            } else {
+                viewerSession.setCurrentPage(pageIndex);
+                await renderCurrentPage();
+            }
+        },
+        getCurrentPage: () => viewerSession.read().currentPage,
+        getPageCount: () => viewerSession.read().pageCount,
+        onSidebarStateChange: () => {
+            invalidateViewportGeometry();
+            void renderScheduler.requestRender('zoom', 'zoom');
+        },
     });
     configureVectorPageBundleRuntime({
         pagePresentationRuntime,
@@ -416,6 +437,7 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
             // A committed frame means a settle landed — reschedule viewport tiles.
             tileLayer.notifyViewportChanged();
         },
+        syncSidebar: (pageCount, pageIndex) => sidebarController.syncDocumentPages(pageCount, pageIndex),
     });
 
     resumeAiController = createResumeAiController({
@@ -507,6 +529,10 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
         toggleUnderline: () => void editorHost.applyFormatAction({ type: 'toggleUnderline' }),
         prevPage: () => { const api = getPdfViewerAPI(); if (api) void api.prevPage(); },
         nextPage: () => { const api = getPdfViewerAPI(); if (api) void api.nextPage(); },
+        print: () => {
+            const printBtn = document.getElementById('pdf-print-btn');
+            if (printBtn) printBtn.click();
+        },
     });
 
     documentRuntime = createPdfDocumentRuntime({
@@ -526,7 +552,10 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
         syncViewerState: () => resumeAiController.syncViewerState(),
         resetZoomPreview: () => zoomController.resetVisualZoomPreview(),
         clearPendingAnchor: () => zoomController.clearPendingAnchor(),
-        showEmptyDocumentState,
+        showEmptyDocumentState: () => {
+            showEmptyDocumentState();
+            sidebarController.clear();
+        },
         defaultPageWidth: DEFAULT_PAGE_WIDTH,
         defaultPageHeight: DEFAULT_PAGE_HEIGHT,
     });
@@ -659,6 +688,7 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
     });
 
     return {
+        sidebarController,
         ensureWasmInitialized,
         getWasmApi: () => getWasmApi(),
         viewerSession,

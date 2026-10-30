@@ -4,6 +4,31 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-30（二）— 侧边栏单写者架构、缩略图导航与书签管理实机闭环（ADR-0056）
+
+- **立项**：承接用户指令，深化桌面端功能可用性，排查并打通左侧导航栏真实业务逻辑（缩略图列表、页面点击跳转、书签添加与管理、侧边栏顶部/底部双向折叠以及非阻塞打印快捷键）。
+- **取证**：
+  1. **缩略图完全空白**：打开 PDF 仅在内容区渲染页面，左侧 #pdf-thumbnails-container 仅保留初态静态占位图标，无法进行页面全览或点击跳转。
+  2. **多写者与状态丢失**：main.ts 直接以 innerHTML 粗暴覆写容器，违反单写者架构（ADR-0010/0011），Tab 切换会丢失缩略图与书签状态。
+  3. **顶部折叠按钮缺失**：侧边栏折叠仅在底部提供小按钮，用户大屏操作成本高；主导航栏左侧未设侧边栏开关。
+  4. **书签功能缺失**：书签 Tab 仅有静态空文字，缺乏对当前页面的书签打标与管理。
+- **红灯契约先行**：
+  - src/__tests__/pdf_sidebar_and_interactions_contract.test.ts 6 例（缩略图自动生成与高亮、当前页变动局部增量更新、书签增删与页面跳转、折叠展开双向状态机、Ctrl+P 非阻塞快捷键、清空文档初态重置）。
+  - tests/e2e/specs/desktop_sidebar_and_shortcuts.spec.ts 4 例（实机 WebView2 下加载 4 页 PDF，验证自动生成缩略图、点击第 3 页无缝跳转高亮、顶部与底部双向折叠切换、添加当前页书签与列表检索）。
+- **最小实现**：
+  - src/bridge/viewer/pdf_sidebar.ts：实现单写者 PdfSidebarController，管理缩略图生成、页面激活联动、书签管理与侧栏折叠状态。
+  - src/bridge/render/render_flow.ts：渲染完成与页码推进时通过 syncSidebar 自动联动。
+  - src/bridge/viewer/pdf_viewer_api.ts & pdf_runtime.ts：注册并暴露 getSidebarController、toggleSidebar、setSidebarTab 与 getPdfViewerAPI。
+  - index.html & src/index.css：新增顶部折叠按钮 #pdf-sidebar-toggle-top-btn；增加缩略图网格、激活高亮、书签列表等专业视觉样式。
+  - src/main.ts：收敛 Tab 点击与折叠动作至控制器。
+- **门禁全绿**：
+  - cargo test -p pdf-viewer-core：289 passed
+  - npx wasm-pack test --node crates/pdf-viewer-ui：29 passed
+  - npx vitest run src/__tests__/：56 files / 292 passed
+  - cargo clippy：native & wasm32 双目标 0 warning
+  - npm run build (tsc && vite build)：0 warning, 0 error
+  - 实机 E2E：desktop_sidebar_and_shortcuts.spec.ts (4/4 passed), desktop_open_and_centering.spec.ts (3/3 passed), desktop_ui_controls.spec.ts (8/8 passed), comprehensive_bug_analysis.spec.ts (5/5 passed)。
+
 ## 会话 2026-10-30（一）— 页面盒模型错位（横向撑爆 599px）根除与缩放/交互实机闭环（ADR-0056）
 
 - **立项**：承接用户反馈与截图（2048x1089.60 分辨率真机截图下 PDF 偏左不居中，左侧仅留白 186px，右侧留下超 1000px 空白），要求「分析并修复不居中的问题，并实际点击打开pdf测试」以及「直接进行pdf缩放测试」与「继续分析bug」。

@@ -14,6 +14,7 @@ export type PdfKeyboardShortcutDeps = {
     toggleUnderline: () => void;
     prevPage: () => void;
     nextPage: () => void;
+    print?: () => void;
     runPageTurnBench?: (direction: 'next' | 'prev') => void;
 };
 
@@ -139,6 +140,13 @@ export function createPdfKeyboardShortcutHandler(
             event.preventDefault();
             event.stopPropagation();
             deps.save?.();
+            return;
+        }
+        if (key === 'p' && !event.shiftKey) {
+            if (!isPdfViewerKeyboardScope(deps.getScrollContainer)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            deps.print?.();
             return;
         }
         if (key === 'b' && !event.shiftKey) {

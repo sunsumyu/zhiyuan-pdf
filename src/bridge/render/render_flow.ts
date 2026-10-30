@@ -27,6 +27,7 @@ type RenderFlowDeps = {
     onRenderCommitted: () => void;
     /** Live visual zoom (ADR-0009 present-frame continuity scale numerator). */
     getVisualZoom: () => number;
+    syncSidebar?: (pageCount: number, pageIndex: number) => void;
 };
 
 export type VisibleSurface = 'preview' | 'vector' | 'detail' | 'raster';
@@ -531,6 +532,7 @@ export function createRenderFlow(deps: RenderFlowDeps) {
             if (totalPagesSpan) {
                 totalPagesSpan.textContent = String(session.pageCount);
             }
+            deps.syncSidebar?.(session.pageCount, targetPageIndex);
 
             // ── Fetch preview ──
             const preview = await getPagePreview(session.path, targetPageIndex);

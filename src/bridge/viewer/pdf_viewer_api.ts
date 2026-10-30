@@ -5,6 +5,7 @@ import type { RenderScheduler } from '../render/render_scheduler';
 import type { PdfEditSource } from '../document/document_edit_api';
 import type { EditorFormatAction } from '../editor/types';
 import type { PageTurnDecision } from './page_presentation_runtime';
+import type { PdfSidebarController, PdfSidebarTab } from './pdf_sidebar';
 
 
 import type { WasmModule } from '../shared/wasm_loader';
@@ -58,6 +59,7 @@ export type PdfViewerApiDeps = {
     clearVectorHost: () => void;
     geometryProbe: unknown;
     prefetchAdjacentPreviews: (path: string, currentPage: number, pageCount: number) => void;
+    sidebarController?: PdfSidebarController;
 };
 
 export class PdfViewerAPI {
@@ -96,6 +98,19 @@ export class PdfViewerAPI {
 
     async renderCurrentPage(reason?: RenderReason): Promise<void> {
         await this.deps.renderCurrentPage(reason);
+    }
+
+    // === Sidebar ===
+    getSidebarController(): PdfSidebarController | undefined {
+        return this.deps.sidebarController;
+    }
+
+    toggleSidebar(): boolean {
+        return this.deps.sidebarController?.toggleSidebar() ?? false;
+    }
+
+    setSidebarTab(tab: PdfSidebarTab): void {
+        this.deps.sidebarController?.setTab(tab);
     }
 
     // === Page Navigation ===
@@ -511,6 +526,9 @@ export function registerPdfViewerAPI(deps: PdfViewerApiDeps): PdfViewerAPI {
     w.__pdfViewerGeometryProbe = deps.geometryProbe;
 
     // Bind legacy window.* functions for backward compatibility
+    w.getPdfViewerAPI = () => globalApi;
+    w.pdfToggleSidebar = () => globalApi!.toggleSidebar();
+    w.pdfSetSidebarTab = (tab: any) => globalApi!.setSidebarTab(tab);
     w.openPdfFile = (path?: string) => globalApi!.openPdfFile(path);
     w.pdfPrevPage = () => globalApi!.prevPage();
     w.pdfNextPage = () => globalApi!.nextPage();
