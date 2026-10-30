@@ -4,6 +4,30 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31 — 格式化工具栏单写者同步与首帧滚动条居中补偿实机闭环（ADR-0057）
+
+- **立项**：承接用户反馈与截图，深入排查文字编辑格式化工具栏（Bold, Italic, Underline, Color, Font, Align）与编辑状态不同步、点击段落/按钮无状态回显问题，以及打开长 PDF 首帧垂直滚动条出现时页面水平居中产生 7.5px 偏差问题。
+- **取证（ADR-0057）**：
+  1. **格式化工具栏单写者断路**：`src/bridge/editor/index.ts` 中的 `syncFormatButtons()` 原为全 `false` 桩实现；`api.readFormatState` 未对外暴露；当用户未选中文字时，`syncFormatButtons()` 强行把调色板重置为 `#111827`，冲掉用户新选调色板颜色。
+  2. **首帧滚动条宽度扰动**：Windows WebView2 垂直滚动条宽 15px。文档首次打开时，在首帧渲染前无滚动条（960px 宽），页面按居中放置（left 182.5px）；长页面插入后滚动条出现，视口 clientWidth 缩至 945px，未触发失效导致页面偏右 7.5px。
+- **红灯契约先行**：
+  - `src/__tests__/editor_format_toolbar_contract.test.ts` 2 例（编辑格式状态读取与工具栏按钮实时同步；修复前红，修复后绿）。
+  - `tests/e2e/specs/desktop_open_and_centering.spec.ts` 3 例（实机居中精度 delta <= 1.5px，涵盖侧栏折叠与动态 resize）。
+  - `tests/e2e/specs/desktop_ui_controls.spec.ts` 扩充实机格式工具栏激活与调色板交互测试。
+- **最小实现**：
+  - `src/bridge/editor/api.ts`：暴露并规范化 `readFormatState(): ActiveEditorFormatState | null`。
+  - `src/bridge/editor/types.ts`：补充 `ActiveEditorFormatState` 类型。
+  - `src/bridge/editor/index.ts`：重构 `syncFormatButtons`，优先从 `api.readFormatState()` 读入真实段落样式，保留用户在调色板中挑选的画笔颜色；在 `syncTargets` 编辑激活分支同步驱动 `syncFormatButtons`。
+  - `src/bridge/document/pdf_document_runtime.ts`：首帧渲染前后检测 `initialWidth` 变化，检测到滚动条撑出立即触发 `invalidateViewportGeometry(); await renderCurrentPage();` 完成二次自适应居中。
+  - `index.html`：初始化调色板色值默认设为 `#111827`（与编辑器默认文字颜色对齐）。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：29 passed
+  - `npx vitest run src/__tests__/`：57 files / 294 passed
+  - `cargo clippy`：native & wasm32 双目标 0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+  - 实机桌面 E2E：`desktop_open_and_centering.spec.ts` (3/3 passed), `desktop_ui_controls.spec.ts` (9/9 passed), `desktop_sidebar_and_shortcuts.spec.ts` (4/4 passed), `comprehensive_zoom_suite.spec.ts` (5/5 passed), `comprehensive_bug_analysis.spec.ts` (5/5 passed)。
+
 ## 会话 2026-10-30（二）— 侧边栏单写者架构、缩略图导航与书签管理实机闭环（ADR-0056）
 
 - **立项**：承接用户指令，深化桌面端功能可用性，排查并打通左侧导航栏真实业务逻辑（缩略图列表、页面点击跳转、书签添加与管理、侧边栏顶部/底部双向折叠以及非阻塞打印快捷键）。

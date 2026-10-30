@@ -114,12 +114,12 @@ export function createPdfDocumentRuntime(deps: CreatePdfDocumentRuntimeDeps): Pd
             }
             deps.syncZoomSelect();
             deps.syncTextEditButton();
+            const scroller = deps.getScrollContainer();
+            const initialWidth = scroller ? scroller.clientWidth : 0;
             emitPdfDiagnostic('DOC', 'openTextPdfFlow.callingRender', { path });
             await renderCurrentPage();
             // Re-align if the first frame added a vertical scrollbar that narrowed the clientWidth
-            const scroller = deps.getScrollContainer();
-            const measuredVp = getViewportGeometry().read();
-            if (scroller && Math.abs(measuredVp.width - scroller.clientWidth) > 1.5) {
+            if (scroller && initialWidth > 0 && Math.abs(initialWidth - scroller.clientWidth) > 1.5) {
                 invalidateViewportGeometry();
                 await renderCurrentPage();
             }

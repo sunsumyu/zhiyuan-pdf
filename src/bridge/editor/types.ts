@@ -218,3 +218,18 @@ export type ClientPoint = {
     clientX: number;
     clientY: number;
 };
+
+export type ActiveEditorFormatState = {
+    bold: boolean;
+    italic: boolean;
+    underline: boolean;
+    color: string;
+    fontFamily: string;
+    fontSize: number;
+    charSpacing: number;
+    lineHeight: number;
+    paragraphMode: string;
+    alignment: string;
+    listKind: string;
+    changed?: boolean;
+};

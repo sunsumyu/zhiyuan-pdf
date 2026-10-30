@@ -28,55 +28,48 @@ describe('Desktop PDF Open and Responsive Centering (ADR-0055)', () => {
     it('opens fixture PDF and centers page horizontally in viewport', async () => {
         // 1. 实机加载 PDF
         await appHelpers.loadFixturePdf(fixturePdfPath);
-        // 等待首帧内容撑出滚动条后的自适应对齐稳定
-        await browser.pause(400);
 
-        // 2. 测量居中几何
-        const geo = await browser.execute(() => {
-            const scroller = document.getElementById('pdf-scroll-container') as HTMLElement | null;
-            const pageContainer = document.getElementById('pdf-page-container') as HTMLElement | null;
-            const mainCanvas = document.getElementById('pdf-vector-main-canvas') as HTMLElement | null;
-            if (!scroller || !pageContainer || !mainCanvas) {
-                return null;
-            }
-            const scrollerRect = scroller.getBoundingClientRect();
-            const canvasRect = mainCanvas.getBoundingClientRect();
-            const containerRect = pageContainer.getBoundingClientRect();
-            return {
-                scroller: {
-                    left: scrollerRect.left,
-                    width: scrollerRect.width,
-                    clientWidth: scroller.clientWidth,
-                },
-                canvas: {
-                    left: canvasRect.left,
-                    width: canvasRect.width,
-                },
-                container: {
-                    left: containerRect.left,
-                    width: containerRect.width,
-                    styleLeft: pageContainer.style.left,
-                },
-            };
-        });
+        // 2. 等待首帧内容撑出滚动条后的自适应对齐稳定
+        let geo: any = null;
+        let expectedCenterLeft = 0;
+        let delta = 999;
 
-        if (!geo) {
-            throw new Error('Required DOM elements (#pdf-scroll-container, #pdf-page-container, #pdf-vector-main-canvas) not found');
-        }
+        await browser.waitUntil(async () => {
+            geo = await browser.execute(() => {
+                const scroller = document.getElementById('pdf-scroll-container') as HTMLElement | null;
+                const pageContainer = document.getElementById('pdf-page-container') as HTMLElement | null;
+                const mainCanvas = document.getElementById('pdf-vector-main-canvas') as HTMLElement | null;
+                if (!scroller || !pageContainer || !mainCanvas) return null;
+                const scrollerRect = scroller.getBoundingClientRect();
+                const canvasRect = mainCanvas.getBoundingClientRect();
+                const containerRect = pageContainer.getBoundingClientRect();
+                return {
+                    scroller: {
+                        left: scrollerRect.left,
+                        width: scrollerRect.width,
+                        clientWidth: scroller.clientWidth,
+                    },
+                    canvas: {
+                        left: canvasRect.left,
+                        width: canvasRect.width,
+                    },
+                    container: {
+                        left: containerRect.left,
+                        width: containerRect.width,
+                        styleLeft: pageContainer.style.left,
+                    },
+                };
+            });
+            if (!geo) return false;
+            expectedCenterLeft = geo.scroller.left + (geo.scroller.clientWidth - geo.canvas.width) / 2;
+            delta = Math.abs(geo.canvas.left - expectedCenterLeft);
+            return delta <= 1.5;
+        }, { timeout: 4000, interval: 100, timeoutMsg: 'Page failed to settle to centered position within 4s' });
 
-        const scrollerLeft = geo.scroller.left;
-        const scrollerWidth = geo.scroller.clientWidth;
-        const canvasLeft = geo.canvas.left;
-        const canvasWidth = geo.canvas.width;
+        console.log(`[E2E Centering Measurement] scrollerLeft=${geo.scroller.left}, scrollerClientWidth=${geo.scroller.clientWidth}, canvasWidth=${geo.canvas.width}, canvasLeft=${geo.canvas.left}, expectedCenterLeft=${expectedCenterLeft}, delta=${delta}`);
 
-        const expectedCenterLeft = scrollerLeft + (scrollerWidth - canvasWidth) / 2;
-        const delta = Math.abs(canvasLeft - expectedCenterLeft);
-
-        console.log(`[E2E Centering Measurement] scrollerLeft=${scrollerLeft}, scrollerClientWidth=${scrollerWidth}, canvasWidth=${canvasWidth}, canvasLeft=${canvasLeft}, expectedCenterLeft=${expectedCenterLeft}, delta=${delta}`);
-
-        // 居中误差在 1.5px 以内（原先有 200px+ 偏移缺陷）
         if (delta > 1.5) {
-            throw new Error(`Page is not horizontally centered! expected left ~${expectedCenterLeft}, but got ${canvasLeft} (delta: ${delta}px)`);
+            throw new Error(`Page is not horizontally centered! expected left ~${expectedCenterLeft}, but got ${geo.canvas.left} (delta: ${delta}px)`);
         }
     });
 

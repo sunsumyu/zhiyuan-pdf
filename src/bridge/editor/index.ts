@@ -521,11 +521,42 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
     }
 
     function syncFormatButtons(): void {
+        const state = api.readFormatState() as any;
+        if (state) {
+            syncEditorFormatButtons({
+                bold: !!state.bold,
+                italic: !!state.italic,
+                underline: !!state.underline,
+                color: state.color,
+                fontFamily: state.fontFamily,
+                fontSize: state.fontSize,
+                charSpacing: state.charSpacing,
+                lineHeight: state.lineHeight,
+                paragraphMode: state.paragraphMode,
+                alignment: state.alignment,
+                listKind: state.listKind,
+            });
+            return;
+        }
+        const snapshot = readLegacySnapshot();
+        const active = snapshot?.activeTarget;
+        if (active) {
+            syncEditorFormatButtons({
+                bold: active.fontWeight === 'bold' || parseInt(active.fontWeight, 10) >= 700,
+                italic: active.fontStyle === 'italic',
+                underline: (active.textDecoration ?? '').includes('underline'),
+                color: active.color,
+                fontFamily: active.fontFamily,
+                fontSize: active.fontSizePx,
+                alignment: 'left',
+                listKind: 'none',
+            });
+            return;
+        }
         syncEditorFormatButtons({
             bold: false,
             italic: false,
             underline: false,
-            color: '#111827',
             fontFamily: 'Microsoft YaHei',
             fontSize: 12,
             charSpacing: 0,
@@ -646,6 +677,7 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
                 });
             }
             renderActiveEditor(getLastDisplayZoom());
+            syncFormatButtons();
         } else {
             renderInteractionTargets(
                 nodes,

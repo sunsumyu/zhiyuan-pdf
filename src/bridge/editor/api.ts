@@ -22,6 +22,7 @@ import type {
     TextSelection,
     PagePoint,
     ClientPoint,
+    ActiveEditorFormatState,
 } from './types';
 
 // ── Singleton EditorSession WASM instance ───────────────────────
@@ -137,7 +138,7 @@ export function getTextBlocks(pageIndex: number): EditorResponse<TextBlockInfo[]
     return getSession()?.readTextBlocks(pageIndex) ?? null;
 }
 
-export function getFormatState(): unknown {
+export function readFormatState(): ActiveEditorFormatState | null {
     return getSession()?.readFormatState() ?? null;
 }
 

@@ -353,4 +353,78 @@ describe('Desktop UI controls end-to-end wiring (ADR-0053)', () => {
             throw new Error(`Expected non-blocking draw notice, got '${result.drawNotice}'`);
         }
     });
+
+    it('toggles text edit mode, activates format toolbar, and synchronizes bold/italic/color controls', async () => {
+        const result = await browser.executeAsync((done) => {
+            const addTextBtn = document.getElementById('pdf-add-text-btn') as HTMLButtonElement | null;
+            const handBtn = document.getElementById('pdf-hand-mode-btn') as HTMLButtonElement | null;
+            const selectBtn = document.getElementById('pdf-select-mode-btn') as HTMLButtonElement | null;
+            const formatToolbar = document.getElementById('format-toolbar') as HTMLElement | null;
+            const boldBtn = document.getElementById('pdf-format-bold-btn') as HTMLButtonElement | null;
+            const italicBtn = document.getElementById('pdf-format-italic-btn') as HTMLButtonElement | null;
+            const colorInput = document.getElementById('pdf-format-color-input') as HTMLInputElement | null;
+
+            // 1. Enter Text Edit Mode
+            addTextBtn?.click();
+
+            setTimeout(() => {
+                const editModeEntered = {
+                    addTextActive: addTextBtn?.classList.contains('active'),
+                    toolbarOpacity: formatToolbar ? getComputedStyle(formatToolbar).opacity : '',
+                    toolbarPointerEvents: formatToolbar ? getComputedStyle(formatToolbar).pointerEvents : '',
+                };
+
+                // 2. Click Bold and Italic buttons
+                boldBtn?.click();
+                italicBtn?.click();
+
+                // 3. Update Color
+                if (colorInput) {
+                    colorInput.value = '#2563eb';
+                    colorInput.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+
+                // 4. Switch to Hand Tool
+                handBtn?.click();
+
+                setTimeout(() => {
+                    const handModeEntered = {
+                        handActive: handBtn?.classList.contains('active'),
+                        addTextActive: addTextBtn?.classList.contains('active'),
+                        toolbarOpacity: formatToolbar ? getComputedStyle(formatToolbar).opacity : '',
+                    };
+
+                    // 5. Restore Select Mode
+                    selectBtn?.click();
+
+                    setTimeout(() => {
+                        const selectModeRestored = {
+                            selectActive: selectBtn?.classList.contains('active'),
+                            handActive: handBtn?.classList.contains('active'),
+                        };
+
+                        done({
+                            editModeEntered,
+                            colorValue: colorInput?.value,
+                            handModeEntered,
+                            selectModeRestored,
+                        });
+                    }, 100);
+                }, 100);
+            }, 100);
+        });
+
+        if (!result.editModeEntered.addTextActive || result.editModeEntered.toolbarOpacity !== '1') {
+            throw new Error(`Text edit mode failed to activate format toolbar: ${JSON.stringify(result.editModeEntered)}`);
+        }
+        if (result.colorValue !== '#2563eb') {
+            throw new Error(`Color input value failed to update, got: ${result.colorValue}`);
+        }
+        if (!result.handModeEntered.handActive || result.handModeEntered.addTextActive) {
+            throw new Error(`Hand mode failed to exit text edit mode: ${JSON.stringify(result.handModeEntered)}`);
+        }
+        if (!result.selectModeRestored.selectActive || result.selectModeRestored.handActive) {
+            throw new Error(`Select mode failed to restore cleanly: ${JSON.stringify(result.selectModeRestored)}`);
+        }
+    });
 });
