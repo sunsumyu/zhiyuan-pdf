@@ -56,16 +56,57 @@ export function createPdfKeyboardShortcutHandler(
         // --- Page navigation with arrow keys / PageUp / PageDown ---
         if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
             const navKey = event.key;
-            const isPrev = navKey === 'ArrowLeft' || navKey === 'ArrowUp' || navKey === 'PageUp';
-            const isNext = navKey === 'ArrowRight' || navKey === 'ArrowDown' || navKey === 'PageDown';
-            if (isPrev || isNext) {
+            const isPrevPage = navKey === 'ArrowLeft' || navKey === 'PageUp';
+            const isNextPage = navKey === 'ArrowRight' || navKey === 'PageDown';
+            if (isPrevPage || isNextPage) {
                 const editable = isPlainEditableTarget(event.target);
                 if (editable) return;
                 const scope = isPdfViewerKeyboardScope(deps.getScrollContainer);
                 if (!scope) return;
                 event.preventDefault();
                 event.stopPropagation();
-                if (isPrev) deps.prevPage(); else deps.nextPage();
+                if (isPrevPage) deps.prevPage(); else deps.nextPage();
+                return;
+            }
+
+            if (navKey === 'ArrowUp' || navKey === 'ArrowDown') {
+                const editable = isPlainEditableTarget(event.target);
+                if (editable) return;
+                const scope = isPdfViewerKeyboardScope(deps.getScrollContainer);
+                if (!scope) return;
+
+                const scroller = deps.getScrollContainer();
+                if (scroller) {
+                    const scrollHeight = scroller.scrollHeight ?? 0;
+                    const clientHeight = scroller.clientHeight ?? 0;
+                    const scrollTop = scroller.scrollTop ?? 0;
+                    const hasVerticalOverflow = scrollHeight > clientHeight + 2;
+
+                    if (hasVerticalOverflow) {
+                        if (navKey === 'ArrowDown') {
+                            const atBottom = scrollTop + clientHeight >= scrollHeight - 5;
+                            if (!atBottom) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                scroller.scrollTop = Math.min(scrollHeight - clientHeight, scrollTop + 60);
+                                return;
+                            }
+                        } else if (navKey === 'ArrowUp') {
+                            const atTop = scrollTop <= 5;
+                            if (!atTop) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                scroller.scrollTop = Math.max(0, scrollTop - 60);
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                // If not scrollable within page (or reached boundary), flip page
+                event.preventDefault();
+                event.stopPropagation();
+                if (navKey === 'ArrowUp') deps.prevPage(); else deps.nextPage();
                 return;
             }
         }

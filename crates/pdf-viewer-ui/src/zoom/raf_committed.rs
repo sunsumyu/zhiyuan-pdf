@@ -22,6 +22,10 @@ use crate::zoom::zoom_store::ZOOM_STATE;
 pub struct CommittedFrame {
     pub display_zoom: f32,
     pub render_zoom: f32,
+    #[serde(default)]
+    pub display_width: f32,
+    #[serde(default)]
+    pub display_height: f32,
     pub host_width: f32,
     pub host_height: f32,
     pub content_left: f32,
@@ -122,9 +126,11 @@ pub fn apply_committed_frame(frame: CommittedFrame) {
         // the page jumping mid-gesture. Skip ALL geometry writes during gesture.
         let wheel_gesture_active = super::raf_loop::is_wheel_gesture_active();
         if !wheel_gesture_active && (settled || !in_gesture) {
+            let width = if frame.display_width > 0.0 { frame.display_width } else { frame.host_width };
+            let height = if frame.display_height > 0.0 { frame.display_height } else { frame.host_height };
             let style = dom.container.style();
-            let _ = style.set_property("width", &format!("{}px", frame.host_width));
-            let _ = style.set_property("height", &format!("{}px", frame.host_height));
+            let _ = style.set_property("width", &format!("{}px", width));
+            let _ = style.set_property("height", &format!("{}px", height));
             let _ = style.set_property("left", &format!("{}px", frame.content_left));
             let _ = style.set_property("top", &format!("{}px", frame.content_top));
         }

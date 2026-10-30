@@ -3,7 +3,7 @@ import type { RenderScheduler } from '../render/render_scheduler';
 import { emitPdfDiagnostic } from '../shared/diagnostics';
 import { getDocumentSession } from '../shared/session_singletons';
 import type { WasmModule } from '../shared/wasm_loader';
-import { invalidateViewportGeometry } from '../viewer/viewport_geometry';
+import { getViewportGeometry, invalidateViewportGeometry } from '../viewer/viewport_geometry';
 
 // ── DocumentSession bridge (P1 of session-API plan) ─────────────────────────
 //
@@ -108,10 +108,21 @@ export function createPdfDocumentRuntime(deps: CreatePdfDocumentRuntimeDeps): Pd
                 return;
             }
             emitPdfDiagnostic('DOC', 'openSuccess', { path, pageCount });
+            const pathSpan = document.getElementById('file-path');
+            if (pathSpan) {
+                pathSpan.textContent = path;
+            }
             deps.syncZoomSelect();
             deps.syncTextEditButton();
             emitPdfDiagnostic('DOC', 'openTextPdfFlow.callingRender', { path });
             await renderCurrentPage();
+            // Re-align if the first frame added a vertical scrollbar that narrowed the clientWidth
+            const scroller = deps.getScrollContainer();
+            const measuredVp = getViewportGeometry().read();
+            if (scroller && Math.abs(measuredVp.width - scroller.clientWidth) > 1.5) {
+                invalidateViewportGeometry();
+                await renderCurrentPage();
+            }
             emitPdfDiagnostic('DOC', 'renderCompleted', { path });
         } catch (err) {
             const errorMsg = err instanceof Error ? err.message : String(err);

@@ -155,7 +155,7 @@ fn anchor_layout(
     viewport_width: f32,
 ) -> (f32, f32) {
     if display_width <= viewport_width {
-        return (centered_offset(display_width, viewport_width), old_scroll_left);
+        return (centered_offset(display_width, viewport_width), 0.0);
     }
     if old_zoom <= 0.0 {
         return (0.0, old_scroll_left);
@@ -242,7 +242,7 @@ pub fn resolve_wheel_zoom_request(
             let (left, scroll_l) = anchor_layout(
                 viewport_x,
                 prior.content_left,
-                scroll_left,
+                if display_width <= viewport_width { 0.0 } else { scroll_left },
                 prior.display_zoom,
                 next_zoom,
                 display_width,
@@ -251,7 +251,7 @@ pub fn resolve_wheel_zoom_request(
             let (top, scroll_t) = anchor_layout(
                 viewport_y,
                 prior.content_top,
-                scroll_top,
+                if display_height <= viewport_height { 0.0 } else { scroll_top },
                 prior.display_zoom,
                 next_zoom,
                 display_height,
@@ -262,8 +262,8 @@ pub fn resolve_wheel_zoom_request(
         _ => (
             centered_offset(display_width, viewport_width),
             centered_offset(display_height, viewport_height),
-            scroll_left,
-            scroll_top,
+            if display_width <= viewport_width { 0.0 } else { scroll_left },
+            if display_height <= viewport_height { 0.0 } else { scroll_top },
         ),
     };
 

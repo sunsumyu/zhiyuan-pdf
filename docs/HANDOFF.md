@@ -4,6 +4,34 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-30（一）— 页面盒模型错位（横向撑爆 599px）根除与缩放/交互实机闭环（ADR-0056）
+
+- **立项**：承接用户反馈与截图（2048x1089.60 分辨率真机截图下 PDF 偏左不居中，左侧仅留白 186px，右侧留下超 1000px 空白），要求「分析并修复不居中的问题，并实际点击打开pdf测试」以及「直接进行pdf缩放测试」与「继续分析bug」。
+- **取证（`docs/bug-postmortems/2026-10-30-container-box-model-and-zoom-pipeline.md`）**：
+  1. **盒模型错位**：`crates/pdf-viewer-ui/src/zoom/raf_committed.rs:126` 与 `raf_loop.rs:231` 错误将宿主尺寸 `host_width` 赋予内层容器 `#pdf-page-container`，加上 `left = content_left`，使得容器右边界超出视口 `599px`，制造了严重的非法横向滚动溢出。
+  2. **首帧滚动条微偏**：首帧撑出 15px 垂直滚动条后视口净宽变化，未重新自适应触发。
+  3. **交互缺陷发现**：Hand Tool 游标与平移未接通；`ArrowDown`/`ArrowUp` 拦截长页面阅读并强制翻页；Save 缺少即时状态反馈；打开文档后 `#file-path` 标题未同步更新。
+- **红灯契约先行**：
+  - `src/__tests__/container_box_centering_contract.test.ts` 2 例（容器尺寸与内容尺寸对齐，根除横向溢出）。
+  - `src/__tests__/desktop_ui_interactions_contract.test.ts` 扩展 2 例（`ArrowDown` 滚动优先；`setHandToolActive` 抓手平移）。
+  - `tests/e2e/specs/desktop_open_and_centering.spec.ts` 3 例（真机 WebView2 居中测量误差 delta = 0px）。
+  - `tests/e2e/specs/comprehensive_zoom_suite.spec.ts` 5 例（步进、直选、滚轮平滑收敛、居中与溢出、极限保护）。
+  - `tests/e2e/specs/comprehensive_bug_analysis.spec.ts` 5 例（交互缺陷验证全绿）。
+- **最小实现**：
+  - `crates/pdf-viewer-core/src/render/plan_builder.rs`：在 `FramePlanResult` 导出 `#[serde(default)] pub display_width: f32, pub display_height: f32`。
+  - `crates/pdf-viewer-ui/src/zoom/raf_committed.rs` & `raf_loop.rs`：将容器宽高修正为 `display_width` / `display_height`。
+  - `src/bridge/document/pdf_document_runtime.ts`：首帧滚动条撑出后二次重排，成功打开后同步 `#file-path`。
+  - `src/bridge/viewer/pdf_hand_tool.ts`：实现独立单责任平移抓手管理器。
+  - `src/bridge/viewer/pdf_keyboard.ts`：`ArrowDown`/`ArrowUp` 在可滚动时滚动 60px，仅达边界时翻页。
+  - `src/main.ts`：工具栏接通 Hand Tool 与 Save 状态反馈。
+- **门禁**：
+  - `npx vitest run src/__tests__/`：55 files / 286 passed
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：29 passed
+  - `cargo clippy`：native & wasm32 双目标 0 warning
+  - `npm run wasm:pdf-viewer-ui` + `npm run e2e:build`：构建全绿
+  - 实机 E2E：`desktop_open_and_centering` (3/3), `comprehensive_zoom_suite` (5/5), `comprehensive_bug_analysis` (5/5) 全通过。
+
 ## 会话 2026-10-29（五）— 视口几何响应式失效、非手势渲染几何提交与页面水平居中闭环（ADR-0055）
 
 - **立项**：承接用户反馈与截图（2048x1089.60 分辨率窗口下 PDF 偏左不居中，左侧仅留白约 180px，右侧留下近 1000px 空白），要求「分析并修复不居中的问题，并实际点击打开pdf测试」。

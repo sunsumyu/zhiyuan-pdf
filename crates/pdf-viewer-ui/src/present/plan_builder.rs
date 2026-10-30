@@ -67,8 +67,8 @@ pub fn build_frame_plan_result(
         });
     }
     let (host_width, host_height) = (layout.host_width, layout.host_height);
-    let scroll_left = request.scroll_left.max(0.0);
-    let scroll_top = request.scroll_top.max(0.0);
+    let scroll_left = if display_width <= viewport_width { 0.0 } else { request.scroll_left.max(0.0) };
+    let scroll_top = if display_height <= viewport_height { 0.0 } else { request.scroll_top.max(0.0) };
 
     let target_zoom = sanitize_positive(zoom_state.target_zoom, render.display_zoom);
     let visual_zoom = sanitize_positive(zoom_state.visual_zoom, render.display_zoom);
@@ -274,6 +274,8 @@ pub fn build_frame_plan_result(
         reuse_active_detail_tile,
         render_detail_layer,
         prefer_progressive_detail,
+        display_width,
+        display_height,
         host_width,
         host_height,
         content_left,

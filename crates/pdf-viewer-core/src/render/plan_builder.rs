@@ -91,6 +91,10 @@ pub struct FramePlanResult {
     pub reuse_active_detail_tile: bool,
     pub render_detail_layer: bool,
     pub prefer_progressive_detail: bool,
+    #[serde(default)]
+    pub display_width: f32,
+    #[serde(default)]
+    pub display_height: f32,
     pub host_width: f32,
     pub host_height: f32,
     pub content_left: f32,

@@ -121,6 +121,9 @@ export function createLayoutSync(deps: LayoutSyncDeps) {
 
         scrollContainer.style.overflowX = 'auto';
         scrollContainer.style.overflowY = 'auto';
+        if (displayWidth <= vp.width && scrollContainer.scrollLeft !== 0) {
+            scrollContainer.scrollLeft = 0;
+        }
         scrollContainer.style.textAlign = 'left';
         scrollContainer.style.padding = '0';
         scrollContainer.style.position = 'relative';

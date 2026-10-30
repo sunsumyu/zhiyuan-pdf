@@ -226,10 +226,10 @@ pub fn on_wheel_event(input: WheelEventInput) -> WheelEventOutput {
             if let Some(dom) = dom {
                 let style = dom.container.style();
                 // Match compute_viewport_layout_result: host = max(display, viewport)
-                let host_width = layout.host_width.max(input.viewport_width);
-                let host_height = layout.host_height.max(input.viewport_height);
-                let _ = style.set_property("width", &format!("{}px", host_width));
-                let _ = style.set_property("height", &format!("{}px", host_height));
+                let _host_width = layout.host_width.max(input.viewport_width);
+                let _host_height = layout.host_height.max(input.viewport_height);
+                let _ = style.set_property("width", &format!("{}px", display_width));
+                let _ = style.set_property("height", &format!("{}px", display_height));
                 let _ = style.set_property("left", &format!("{}px", content_left));
                 let _ = style.set_property("top", &format!("{}px", content_top));
                 // Anchor scroll: when content_left is clamped (page overflows

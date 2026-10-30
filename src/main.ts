@@ -3,6 +3,7 @@
 import { plugin } from './bridge';
 import { getPdfViewerAPI } from './bridge/viewer/pdf_viewer_api';
 import { invalidateViewportGeometry } from './bridge/viewer/viewport_geometry';
+import { setHandToolActive } from './bridge/viewer/pdf_hand_tool';
 import { invoke } from '@tauri-apps/api/core';
 // 开发期自验证探针：仅 dev 构建加载（挂 `window.verifyEditorBugs()`，DevTools 可直调）；
 // 生产 bundle 中 import.meta.env.DEV 为 false，该分支被整体剔除。
@@ -91,8 +92,18 @@ async function init() {
     });
 
     // 2. Save Button
-    document.getElementById('pdf-save-btn')?.addEventListener('click', () => {
-        api()?.save();
+    document.getElementById('pdf-save-btn')?.addEventListener('click', async () => {
+        await api()?.save();
+        const pathSpan = document.getElementById('file-path');
+        if (pathSpan) {
+            const prev = pathSpan.textContent;
+            pathSpan.textContent = 'Document saved.';
+            setTimeout(() => {
+                if (pathSpan.textContent === 'Document saved.') {
+                    pathSpan.textContent = prev;
+                }
+            }, 2000);
+        }
     });
 
     // 3. Print Button (Non-blocking notification)
@@ -168,6 +179,7 @@ async function init() {
     document.getElementById('pdf-select-mode-btn')?.addEventListener('click', (e) => {
         document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
         (e.currentTarget as HTMLElement).classList.add('active');
+        setHandToolActive(false);
         void api()?.exitTextEditMode();
     });
 
@@ -176,10 +188,12 @@ async function init() {
         document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
         (e.currentTarget as HTMLElement).classList.add('active');
         void api()?.exitTextEditMode();
+        setHandToolActive(true);
     });
 
     // Add Text Mode
     document.getElementById('pdf-add-text-btn')?.addEventListener('click', () => {
+        setHandToolActive(false);
         void api()?.toggleTextEditMode();
     });
 
@@ -187,6 +201,7 @@ async function init() {
     document.getElementById('pdf-draw-btn')?.addEventListener('click', (e) => {
         document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
         (e.currentTarget as HTMLElement).classList.add('active');
+        setHandToolActive(false);
         void api()?.exitTextEditMode();
         const pathSpan = document.getElementById('file-path');
         if (pathSpan) {
@@ -200,6 +215,7 @@ async function init() {
 
     // Highlight Annotation Mode
     document.getElementById('pdf-highlight-btn')?.addEventListener('click', () => {
+        setHandToolActive(false);
         void api()?.toggleAnnotation();
     });
 

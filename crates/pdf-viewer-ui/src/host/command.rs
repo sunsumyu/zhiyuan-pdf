@@ -4,6 +4,7 @@ use crate::viewer::viewer_controller::{
     read_session, reset_session, set_document, set_page, set_page_size, set_zoom,
 };
 use crate::zoom::zoom_controller::{reset_zoom_runtime, set_target_zoom_instant};
+use pdf_viewer_core::render::zoom::zoom_layout::{MAX_ZOOM, MIN_ZOOM};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -100,13 +101,18 @@ pub fn apply_zoom_selection(zoom: f32) -> HostActionResult {
             current_zoom: session.current_zoom,
         };
     }
+    let safe_zoom = if zoom.is_finite() {
+        zoom.clamp(MIN_ZOOM, MAX_ZOOM)
+    } else {
+        1.0
+    };
     // Programmatic zoom = instant jump: visual snaps to target (see
     // set_target_zoom_instant) so the committed frame lands with s == 1.0.
-    set_target_zoom_instant(zoom);
-    set_zoom(zoom);
+    set_target_zoom_instant(safe_zoom);
+    set_zoom(safe_zoom);
     HostActionResult {
         changed: true,
         current_page: session.current_page,
-        current_zoom: zoom,
+        current_zoom: safe_zoom,
     }
 }

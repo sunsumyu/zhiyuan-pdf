@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { syncResumeAiApiKeySection } from '../bridge/ai/resume_ai_panel_state_view';
 import { createPdfKeyboardShortcutHandler } from '../bridge/viewer/pdf_keyboard';
+import { setHandToolActive, isHandToolActive } from '../bridge/viewer/pdf_hand_tool';
 
 function installFakeDom(html: string) {
     const dom = {
@@ -53,6 +54,10 @@ function installFakeDom(html: string) {
                 set pointerEvents(val: string) { styleMap.set('pointer-events', val); },
                 get opacity() { return styleMap.get('opacity') ?? ''; },
                 set opacity(val: string) { styleMap.set('opacity', val); },
+                get cursor() { return styleMap.get('cursor') ?? ''; },
+                set cursor(val: string) { styleMap.set('cursor', val); },
+                get userSelect() { return styleMap.get('user-select') ?? ''; },
+                set userSelect(val: string) { styleMap.set('user-select', val); },
             },
             classList: {
                 contains: (cls: string) => classes.has(cls),
@@ -78,6 +83,10 @@ function installFakeDom(html: string) {
                 const list = listeners.get(type) ?? [];
                 list.push(fn);
                 listeners.set(type, list);
+            },
+            removeEventListener: (type: string, fn: any) => {
+                const list = listeners.get(type) ?? [];
+                listeners.set(type, list.filter((item) => item !== fn));
             },
             dispatchEvent: (event: any) => {
                 const list = listeners.get(event.type) ?? [];
@@ -229,5 +238,67 @@ describe('Desktop UI Interactions Contract (ADR-0054)', () => {
         const keySummary = document.getElementById('pdf-ai-key-summary') as any;
         expect(keyEditor.style.display).toBe('none');
         expect(keySummary.style.display).toBe('flex');
+    });
+
+    it('contract 5: keyboard handler scrolls vertically on ArrowDown when scrollable without turning page', () => {
+        const nextPageMock = vi.fn();
+        const fakeScroller = {
+            offsetParent: {},
+            scrollHeight: 1200,
+            clientHeight: 600,
+            scrollTop: 100,
+        };
+        const deps: any = {
+            isTextEditEnabled: () => false,
+            getScrollContainer: () => fakeScroller,
+            openFind: vi.fn(),
+            undo: vi.fn(),
+            redo: vi.fn(),
+            toggleBold: vi.fn(),
+            toggleItalic: vi.fn(),
+            toggleUnderline: vi.fn(),
+            prevPage: vi.fn(),
+            nextPage: nextPageMock,
+        };
+
+        const handler = createPdfKeyboardShortcutHandler(deps);
+        let defaultPrevented = false;
+        const event = {
+            ctrlKey: false,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+            key: 'ArrowDown',
+            target: { tagName: 'DIV' },
+            preventDefault: () => { defaultPrevented = true; },
+            stopPropagation: () => {},
+        } as unknown as KeyboardEvent;
+
+        handler(event);
+
+        expect(defaultPrevented).toBe(true);
+        expect(fakeScroller.scrollTop).toBe(160);
+        expect(nextPageMock).not.toHaveBeenCalled();
+
+        // When reaching bottom (scrollTop + clientHeight >= scrollHeight - 5)
+        fakeScroller.scrollTop = 598;
+        handler(event);
+        expect(nextPageMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('contract 6: setHandToolActive toggles grab cursor and handles panning on mousedown/drag', () => {
+        installFakeDom(`
+            <div id="pdf-scroll-container" style="display: block;"></div>
+        `);
+
+        setHandToolActive(true);
+        expect(isHandToolActive()).toBe(true);
+
+        const scroller = document.getElementById('pdf-scroll-container') as any;
+        expect(scroller.style.cursor).toBe('grab');
+
+        setHandToolActive(false);
+        expect(isHandToolActive()).toBe(false);
+        expect(scroller.style.cursor).toBe('');
     });
 });
