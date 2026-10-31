@@ -137,6 +137,22 @@ type FindNodes = {
 };
 
 function getNodes(): FindNodes {
+    if (typeof document === 'undefined') {
+        return {
+            bar: null,
+            input: null,
+            scope: null,
+            count: null,
+            prev: null,
+            next: null,
+            close: null,
+            toggle: null,
+            replaceInput: null,
+            replaceCurrent: null,
+            replaceAll: null,
+            overlay: null,
+        };
+    }
     return {
         bar: document.getElementById('pdf-find-bar') ?? document.getElementById('pdf-find-container'),
         input: document.getElementById('pdf-find-input') as HTMLInputElement | null,
@@ -161,7 +177,11 @@ export function createPdfFindController(deps: CreatePdfFindControllerDeps): PdfF
 
     function findSession(): any { return getFindSession(deps.getWasmApi); }
     function readScope(): FindScope {
-        return getNodes().scope?.value === 'document' ? 'document' : 'page';
+        const scopeNode = getNodes().scope;
+        if (scopeNode) {
+            return scopeNode.value === 'page' ? 'page' : 'document';
+        }
+        return 'document';
     }
 
     // ─── Render (DOM only) ───────────────────────────────────────────────────

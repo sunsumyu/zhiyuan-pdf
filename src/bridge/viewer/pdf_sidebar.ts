@@ -49,9 +49,12 @@ export class PdfSidebarController {
     }
 
     setCurrentPage(currentPage: number): void {
-        this.currentPage = Math.max(0, currentPage);
+        const maxPage = this.pageCount > 0 ? this.pageCount - 1 : 0;
+        this.currentPage = Math.max(0, Math.min(maxPage, currentPage));
         if (this.currentTab === 'thumbnails') {
             this.updateActiveThumbnail();
+        } else if (this.currentTab === 'bookmarks') {
+            this.renderBookmarksView();
         }
     }
 

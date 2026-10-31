@@ -231,9 +231,17 @@ pub fn set_search_result(
         let mut ctrl = c.borrow_mut();
         ctrl.current_page = current_page;
         ctrl.scope = scope;
-        ctrl.active_index = resolve_initial_active_index(&result.matches, Some(current_page));
+        let active_index = resolve_initial_active_index(&result.matches, Some(current_page));
+        ctrl.active_index = active_index;
+        let target_page = result.matches.get(active_index).map(|m| m.page_index);
         ctrl.last_result = result;
-        build_state_update(&ctrl)
+        let mut update = build_state_update(&ctrl);
+        if let Some(target_page) = target_page {
+            if target_page != current_page {
+                update.navigate_to_page = Some(target_page);
+            }
+        }
+        update
     })
 }
 
@@ -448,8 +456,9 @@ fn build_toolbar_state(ctrl: &FindControllerInner) -> FindToolbarState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wasm_bindgen_test::wasm_bindgen_test;
 
-    #[test]
+    #[wasm_bindgen_test]
     fn document_search_preserves_matches_and_active_index_across_page_turns() {
         let _ = close_find();
         assert_eq!(read_find_state(), FindSessionState::Closed);
@@ -495,5 +504,29 @@ mod tests {
         let _ = close_find();
         assert_eq!(read_find_state(), FindSessionState::Closed);
         assert!(!read_toolbar_state().has_matches);
+    }
+
+    #[wasm_bindgen_test]
+    fn document_search_navigates_to_first_match_page_when_current_page_has_no_hits() {
+        let _ = close_find();
+        let _ = open_find(0, 4, "doc.pdf".to_string());
+
+        // Result only has matches on page 2 (index 2)
+        let result = SearchResult {
+            query: "page 3".to_string(),
+            total_matches: 1,
+            matches: vec![
+                SearchMatch {
+                    id: "p2".to_string(),
+                    kind: "paragraph-region".to_string(),
+                    page_index: 2,
+                    ..Default::default()
+                },
+            ],
+        };
+        let update = set_search_result(result, FindScope::Document, 0);
+        assert_eq!(update.state.active_index, 0);
+        // RED contract: when on page 0 and matches are on page 2, must navigate to page 2!
+        assert_eq!(update.navigate_to_page, Some(2));
     }
 }

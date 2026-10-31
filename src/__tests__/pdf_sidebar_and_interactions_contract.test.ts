@@ -197,6 +197,24 @@ describe('PDF Sidebar & UI Interactions Contract', () => {
         expect(items.length).toBe(4);
     });
 
+    it('updates bookmark add button target and clamps page bounds when page changes', () => {
+        const controller = createPdfSidebarController(mockDeps);
+        controller.syncDocumentPages(4, 0);
+        controller.setTab('bookmarks');
+
+        const addBtn = mockContainer.querySelector('.compact');
+        expect(addBtn?.textContent).toBe('+ Bookmark Page 1');
+
+        controller.setCurrentPage(2);
+        const addBtnAfter = mockContainer.querySelector('.compact');
+        expect(addBtnAfter?.textContent).toBe('+ Bookmark Page 3');
+
+        // Clamps out of bounds page index
+        controller.setCurrentPage(999);
+        const addBtnClamped = mockContainer.querySelector('.compact');
+        expect(addBtnClamped?.textContent).toBe('+ Bookmark Page 4');
+    });
+
     it('toggles sidebar collapse state without getting stuck', () => {
         const controller = createPdfSidebarController(mockDeps);
 

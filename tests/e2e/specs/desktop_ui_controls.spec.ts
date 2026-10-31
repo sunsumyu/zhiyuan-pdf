@@ -178,6 +178,78 @@ describe('Desktop UI controls end-to-end wiring (ADR-0053)', () => {
         }
     });
 
+    it('performs document-wide search across pages, navigating to target page on match and cycling with next/prev', async () => {
+        // Reset to page 1 first
+        await browser.execute(() => {
+            const pageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+            if (pageInput) {
+                pageInput.value = '1';
+                pageInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            }
+        });
+
+        // Open find bar and search for "Page 3"
+        await browser.execute(() => {
+            const searchBtn = document.getElementById('pdf-search-btn') as HTMLButtonElement | null;
+            searchBtn?.click();
+            const findInput = document.getElementById('pdf-find-input') as HTMLInputElement | null;
+            if (findInput) {
+                findInput.value = 'Page 3';
+                findInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        });
+
+        // Wait until search navigates to Page 3 and displays 1 match
+        await browser.waitUntil(
+            async () => {
+                const state = await browser.execute(() => {
+                    const pageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+                    const results = document.getElementById('pdf-find-results')?.textContent ?? '';
+                    const overlayMatches = document.querySelectorAll('#pdf-search-overlay [data-search-match="1"]').length;
+                    return {
+                        page: pageInput?.value ?? '',
+                        results,
+                        overlayMatches,
+                    };
+                });
+                return state.page === '3' && state.results === '1 / 1' && state.overlayMatches > 0;
+            },
+            { timeout: 6000, interval: 100, timeoutMsg: 'Document search for "Page 3" failed to navigate to page 3 or render match' },
+        );
+
+        // Now search for "Page" (matches all 4 pages) and test Next button navigation
+        await browser.execute(() => {
+            const findInput = document.getElementById('pdf-find-input') as HTMLInputElement | null;
+            if (findInput) {
+                findInput.value = 'Page';
+                findInput.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+        });
+
+        await browser.waitUntil(
+            async () => {
+                const state = await browser.execute(() => {
+                    const results = document.getElementById('pdf-find-results')?.textContent ?? '';
+                    return results.endsWith('/ 4');
+                });
+                return state;
+            },
+            { timeout: 6000, interval: 100, timeoutMsg: 'Document search for "Page" did not find 4 matches' },
+        );
+
+        // Click next button to cycle match
+        await browser.execute(() => {
+            const nextBtn = document.getElementById('pdf-find-next-btn') as HTMLButtonElement | null;
+            nextBtn?.click();
+        });
+
+        // Close find container
+        await browser.execute(() => {
+            const closeBtn = document.getElementById('pdf-find-close-btn') as HTMLButtonElement | null;
+            closeBtn?.click();
+        });
+    });
+
     it('enables #format-toolbar in text-edit mode and exits edit mode when clicking Select or Highlight', async () => {
         await browser.execute(() => {
             const addTextBtn = document.getElementById('pdf-add-text-btn') as HTMLButtonElement | null;

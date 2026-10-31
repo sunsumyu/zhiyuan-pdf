@@ -126,4 +126,62 @@ describe('Desktop Sidebar Navigation & Shortcuts Suite', () => {
         expect(bookmarkResult.bookmarkCount).toBe(1);
         expect(bookmarkResult.bookmarkText).toContain('Page 3');
     });
+
+    it('5. 处于书签标签下翻页时动态更新添加按钮目标，点击书签跳页及删除书签', async () => {
+        // 1. 翻页至 Page 1
+        await browser.execute(() => {
+            const pageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+            if (pageInput) {
+                pageInput.value = '1';
+                pageInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            }
+        });
+
+        // 2. 验证处于书签标签下时，添加按钮文案同步更新为 "+ Bookmark Page 1"
+        await browser.waitUntil(
+            async () => {
+                const text = await browser.execute(() => {
+                    const btn = document.querySelector('.bookmarks-action-bar button');
+                    return btn?.textContent?.trim() ?? '';
+                });
+                return text === '+ Bookmark Page 1';
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'Add bookmark button text did not update to Page 1' },
+        );
+
+        // 3. 点击已存在的 Page 3 书签标题，验证页面精准跳转至 Page 3
+        await browser.execute(() => {
+            const title = document.querySelector('.bookmark-item .bookmark-title') as HTMLElement | null;
+            title?.click();
+        });
+
+        await browser.waitUntil(
+            async () => {
+                const page = await browser.execute(() => {
+                    const pageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+                    return pageInput?.value;
+                });
+                return page === '3';
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'Clicking bookmark did not navigate back to Page 3' },
+        );
+
+        // 4. 点击删除书签按钮 ×
+        await browser.execute(() => {
+            const delBtn = document.querySelector('.bookmark-item .bookmark-delete-btn') as HTMLElement | null;
+            delBtn?.click();
+        });
+
+        // 5. 验证书签列表清空并显示空提示
+        const emptyState = await browser.execute(() => {
+            const items = document.querySelectorAll('.bookmark-item');
+            const empty = document.querySelector('.bookmarks-view-wrapper .sidebar-empty');
+            return {
+                itemCount: items.length,
+                hasEmpty: !!empty,
+            };
+        });
+        expect(emptyState.itemCount).toBe(0);
+        expect(emptyState.hasEmpty).toBe(true);
+    });
 });

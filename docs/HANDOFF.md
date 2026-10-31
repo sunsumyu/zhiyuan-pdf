@@ -4,6 +4,33 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31（七）— 全局查找跨页导航与书签状态同步实机闭环
+
+- **立项**：深入排查桌面端实机交互，挖掘并根治全局搜索跨页断路与侧边栏书签翻页状态脱节两大交互缺陷。
+- **取证（Postmortem: 2026-10-31-find-document-scope-and-sidebar-bookmark-sync）**：
+  1. **现代悬浮查找栏跨页搜索断路**：`src/bridge/find/pdf_find_controller.ts` 的 `readScope()` 假定 DOM 必然存在 `#pdf-find-scope` 下拉框；但在现代桌面端悬浮查找栏（`index.html`）中仅有 `#pdf-find-input`（placeholder 明确为 `"Find in document..."`），导致 `readScope()` 永久静默回退至 `'page'`，多页文档跨页查找通道断路。
+  2. **WASM 首次跨页匹配跳页遗漏**：`crates/pdf-viewer-ui/src/find/find_store.rs` 中的 `set_search_result` 在首次匹配结果落在非当前页时，遗漏将 `target_page` 赋予 `update.navigate_to_page`，导致跨页搜索后无法自动跳至首次匹配所在页。
+  3. **书签当前页文案脱节与边界未受保护**：`pdf_sidebar.ts` 的 `setCurrentPage` 仅在 `thumbnails` 标签下同步 DOM，在 `bookmarks` 标签下静默忽略，导致添加书签按钮文案持续停留于旧页（如从 Page 1 翻至 Page 3，按钮仍显示 `+ Bookmark Page 1`），且未做 `pageCount - 1` 上界钳制。
+- **红灯契约先行**：
+  - WASM 契约：在 `find_store.rs` 新增 `#[wasm_bindgen_test]` 契约 `document_search_navigates_to_first_match_page_when_current_page_has_no_hits`（修复前红 `None != Some(2)` → 修复后绿）。
+  - TS 契约：新增 `src/__tests__/find_document_search_contract.test.ts`，验证缺失 `#pdf-find-scope` 时自动执行 `findInDocumentAsync`（先红后绿）。
+  - TS 契约：在 `src/__tests__/pdf_sidebar_and_interactions_contract.test.ts` 补充 `updates bookmark add button target and clamps page bounds when page changes`（修复前红 `'+ Bookmark Page 1' != '+ Bookmark Page 3'` → 修复后绿）。
+- **最小实现**：
+  - `crates/pdf-viewer-ui/src/find/find_store.rs`：在 `set_search_result` 中提取 `target_page`，当 `target_page != current_page` 时正确赋予 `update.navigate_to_page = Some(target_page)`。
+  - `src/bridge/find/pdf_find_controller.ts`：改造 `readScope()`，在 `#pdf-find-scope` 缺省时默认使用 `'document'`；在 `getNodes()` 中增加无头测试防护。
+  - `src/bridge/viewer/pdf_sidebar.ts`：在 `setCurrentPage` 中补充对 `bookmarks` 标签的同步刷新并加入 `pageCount - 1` 上界钳制。
+  - 实机 E2E 规格扩展：
+    - `tests/e2e/specs/desktop_ui_controls.spec.ts`：新增 document-wide search 真实 WebView2 测试，验证搜 "Page 3" 自动跳页至 Page 3，并在 `#pdf-search-overlay` 绘制黄色高亮，支持 Next/Prev 循环切页；
+    - `tests/e2e/specs/desktop_sidebar_and_shortcuts.spec.ts`：新增书签翻页按钮动态刷新、点击书签条目跳页与删除书签的真实 WebView2 测试。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：31 passed
+  - `npx vitest run src/__tests__/`：60 files / 306 passed (100%)
+  - `cargo clippy`：native core + wasm32-unknown-unknown 双目标 0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+  - 实机桌面 E2E：`desktop_ui_controls.spec.ts` (12/12 passed), `desktop_sidebar_and_shortcuts.spec.ts` (5/5 passed)
+- **工作区外部改动**：外部保留文件（`crates/pdf-viewer-core/src/rag/`, `crates/rag-ingest/`, `docs/adr/0043-pdf-rag-ingest-pipeline.md`, `Cargo.toml`, `Cargo.lock`, `crates/pdf-viewer-core/src/lib.rs`）严格未触碰、未暂存、未提交。
+
 ## 会话 2026-10-31（六）— 缩放收敛尾采样盲区消解与实机 E2E 完整套件全绿闭环
 
 - **立项**：深入排查与全量回归实机 WebView2 下的未决缺陷、交互性能瓶颈与历史 E2E 契约。
