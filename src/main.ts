@@ -193,6 +193,7 @@ async function init() {
         (e.currentTarget as HTMLElement).classList.add('active');
         setHandToolActive(false);
         void api()?.exitTextEditMode();
+        void api()?.exitAnnotationMode();
     });
 
     // Hand Tool
@@ -200,6 +201,7 @@ async function init() {
         document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
         (e.currentTarget as HTMLElement).classList.add('active');
         void api()?.exitTextEditMode();
+        void api()?.exitAnnotationMode();
         setHandToolActive(true);
     });
 
@@ -215,6 +217,7 @@ async function init() {
         (e.currentTarget as HTMLElement).classList.add('active');
         setHandToolActive(false);
         void api()?.exitTextEditMode();
+        void api()?.exitAnnotationMode();
         const pathSpan = document.getElementById('file-path');
         if (pathSpan) {
             const prev = pathSpan.textContent;

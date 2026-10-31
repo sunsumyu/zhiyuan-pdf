@@ -288,4 +288,39 @@ describe('Editor interaction bugs', () => {
             { timeout: 5000, interval: 100, timeoutMsg: 'Clicking format button closed active editor or failed to toggle bold' },
         );
     });
+
+    it('Bug 5: highlight mode is mutually exclusive with select / add-text tools', async () => {
+        const readMode = async () => (await browser.execute(() => {
+            const hl = document.getElementById('pdf-highlight-btn');
+            const targets = document.getElementById('pdf-annotation-target-overlay');
+            return {
+                highlightActive: !!hl?.classList.contains('active'),
+                targetsIntercept: targets ? targets.style.pointerEvents === 'auto' : false,
+            };
+        })) as { highlightActive: boolean; targetsIntercept: boolean };
+
+        const click = async (id: string) => {
+            await browser.execute((btnId: string) => {
+                (document.getElementById(btnId) as HTMLElement | null)?.click();
+            }, id);
+        };
+
+        // Highlight on → Select must switch it off (visual AND behavioural)
+        await click('pdf-highlight-btn');
+        await browser.waitUntil(async () => (await readMode()).highlightActive, { timeout: 5000, timeoutMsg: 'highlight did not turn on' });
+        await click('pdf-select-mode-btn');
+        await browser.waitUntil(async () => {
+            const m = await readMode();
+            return !m.highlightActive && !m.targetsIntercept;
+        }, { timeout: 5000, timeoutMsg: 'Select tool left highlight targets intercepting clicks' });
+
+        // Highlight on → Add Text must switch it off
+        await click('pdf-highlight-btn');
+        await browser.waitUntil(async () => (await readMode()).highlightActive, { timeout: 5000, timeoutMsg: 'highlight did not turn on (2nd)' });
+        await click('pdf-add-text-btn');
+        await browser.waitUntil(async () => {
+            const m = await readMode();
+            return !m.highlightActive && !m.targetsIntercept;
+        }, { timeout: 5000, timeoutMsg: 'Add Text left highlight mode enabled' });
+    });
 });

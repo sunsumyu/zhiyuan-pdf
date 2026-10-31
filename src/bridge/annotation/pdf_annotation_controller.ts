@@ -51,6 +51,8 @@ type CreatePdfAnnotationControllerDeps = {
 
 export type PdfAnnotationController = {
     toggle: () => Promise<void>;
+    setEnabled: (enabled: boolean) => Promise<void>;
+    isEnabled: () => boolean;
     refresh: () => Promise<void>;
     clear: () => void;
 };
@@ -249,13 +251,36 @@ export function createPdfAnnotationController(
     }
 
     async function toggle(): Promise<void> {
-        enabled = !enabled;
+        await setEnabled(!enabled);
+    }
+
+    // Explicit, idempotent mode write. Other tools (text edit / select / hand /
+    // draw) must switch highlight mode off through this - never via a blind
+    // toggle, and never by stripping the button's `active` class from outside
+    // (that desynced the visual state from `enabled` while the target overlay
+    // kept intercepting clicks).
+    async function setEnabled(next: boolean): Promise<void> {
+        if (enabled === next) {
+            syncButtonState();
+            return;
+        }
+        enabled = next;
         needsReload = true;
+        if (!enabled) {
+            const nodes = getNodes();
+            if (nodes.targets) {
+                nodes.targets.innerHTML = '';
+                nodes.targets.style.pointerEvents = 'none';
+            }
+            syncButtonState();
+        }
         await refresh();
     }
 
     return {
         toggle,
+        setEnabled,
+        isEnabled: () => enabled,
         refresh,
         clear,
     };

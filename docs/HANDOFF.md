@@ -4,6 +4,15 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31（十）— 高亮模式与工具模式互斥修复
+
+- **缺陷**：Select/Hand/Draw 从外部清掉高亮按钮的 `active` 样式，但控制器的 `enabled` 仍为 true，目标层继续拦截点击（误加高亮），再点 Highlight 时状态反转；开启 Add Text 也不会关闭高亮。详见 Postmortem `2026-10-31-tool-mode-highlight-exclusion`。
+- **契约**：`src/__tests__/tool_mode_exclusion_contract.test.ts`（修复前 3 failed → 修复后通过）。
+- **实现**：控制器新增幂等的 `setEnabled` / `isEnabled`；`PdfViewerAPI.exitAnnotationMode()`；`toggleTextEditMode()` 开启编辑时关闭高亮；`main.ts` 中 Select/Hand/Draw 调用 `exitAnnotationMode()`。
+- **门禁**：vitest 63 files passed；`tsc --noEmit` 0 errors；实机 E2E `editor_bugs.spec.ts` 5/5 passed。本次未改 Rust，core/wasm 门禁沿用本会话（九）的结果（289 / 31 passed）。
+- **未决**：工具按钮的激活状态目前分散在多处写入，尚无单一 owner，收敛前需先写 ADR（见 postmortem §五）。
+- **外部保留文件**（RAG 相关、`Cargo.*`、`core/src/lib.rs`）未触碰、未暂存、未提交。
+
 ## 会话 2026-10-31（九）— 段落编辑态工具栏失焦误杀与格式化即时重绘闭环
 
 - **立项**：深入排查段落文本编辑与格式化工具栏（`#format-toolbar`）交互，根治在编辑态下点击加粗/斜体/颜色等按钮导致 textarea 失焦并误触发早提交关闭编辑器，以及格式化操作缺少底层即时重绘与焦点维持的交互缺陷。

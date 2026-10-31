@@ -42,7 +42,11 @@ export type PdfViewerApiDeps = {
         setTextEditEnabled: (enabled: boolean) => void;
         syncTargets: (displayZoom: number) => void;
     };
-    annotationController: { toggle: () => Promise<void> };
+    annotationController: {
+        toggle: () => Promise<void>;
+        setEnabled?: (enabled: boolean) => Promise<void>;
+        isEnabled?: () => boolean;
+    };
     commentController: { toggle: () => Promise<void>; togglePanel: () => Promise<void> };
     reviewController: { togglePanel: () => Promise<void> };
     findController: {
@@ -276,6 +280,9 @@ export class PdfViewerAPI {
         const nextEnabled = !this.deps.editorHost.isTextEditEnabled();
         if (!nextEnabled) {
             await this.deps.editorHost.commitActiveEditor();
+        } else {
+            // Tool modes are mutually exclusive: text edit takes over the page.
+            await this.exitAnnotationMode();
         }
         this.deps.editorHost.setTextEditEnabled(nextEnabled);
         this.deps.syncTextEditButton();
@@ -299,6 +306,10 @@ export class PdfViewerAPI {
     async toggleAnnotation(): Promise<void> {
         await this.exitTextEditMode();
         return this.deps.annotationController.toggle();
+    }
+
+    async exitAnnotationMode(): Promise<void> {
+        await this.deps.annotationController.setEnabled?.(false);
     }
 
     // === Comment ===
