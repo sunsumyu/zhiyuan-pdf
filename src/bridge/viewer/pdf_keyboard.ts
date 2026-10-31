@@ -14,6 +14,11 @@ export type PdfKeyboardShortcutDeps = {
     toggleUnderline: () => void;
     prevPage: () => void;
     nextPage: () => void;
+    firstPage?: () => void;
+    lastPage?: () => void;
+    zoomIn?: () => void;
+    zoomOut?: () => void;
+    resetZoom?: () => void;
     print?: () => void;
     runPageTurnBench?: (direction: 'next' | 'prev') => void;
 };
@@ -50,6 +55,24 @@ export function createPdfKeyboardShortcutHandler(
             if (deps.closeFind) deps.closeFind();
             if (deps.isTextEditEnabled() && deps.exitTextEditMode) {
                 deps.exitTextEditMode();
+            }
+            return;
+        }
+
+        // --- Document boundary navigation: Home / End (and Ctrl+Home / Ctrl+End) ---
+        const isHome = event.key === 'Home';
+        const isEnd = event.key === 'End';
+        if ((isHome || isEnd) && !event.altKey && !event.shiftKey) {
+            const editable = isPlainEditableTarget(event.target);
+            if (editable) return;
+            const scope = isPdfViewerKeyboardScope(deps.getScrollContainer);
+            if (!scope) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (isHome) {
+                deps.firstPage?.();
+            } else {
+                deps.lastPage?.();
             }
             return;
         }
@@ -126,7 +149,25 @@ export function createPdfKeyboardShortcutHandler(
         }
 
         if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-        const key = event.key.toLowerCase();
+
+        // --- Zoom shortcuts: Ctrl+= / Ctrl+- / Ctrl+0 (and Cmd on macOS, Numpad) ---
+        const key = event.key?.toLowerCase();
+        const isZoomIn = key === '=' || key === '+' || event.code === 'Equal' || event.code === 'NumpadAdd';
+        const isZoomOut = key === '-' || key === '_' || event.code === 'Minus' || event.code === 'NumpadSubtract';
+        const isZoomReset = key === '0' || event.code === 'Digit0' || event.code === 'Numpad0';
+        if (isZoomIn || isZoomOut || isZoomReset) {
+            if (!isPdfViewerKeyboardScope(deps.getScrollContainer)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (isZoomIn) {
+                deps.zoomIn?.();
+            } else if (isZoomOut) {
+                deps.zoomOut?.();
+            } else if (isZoomReset) {
+                deps.resetZoom?.();
+            }
+            return;
+        }
         if (key === 'f' && !event.shiftKey) {
             if (!deps.isTextEditEnabled() && isPlainEditableTarget(event.target)) return;
             if (!isPdfViewerKeyboardScope(deps.getScrollContainer)) return;

@@ -427,4 +427,114 @@ describe('Desktop UI controls end-to-end wiring (ADR-0053)', () => {
             throw new Error(`Select mode failed to restore cleanly: ${JSON.stringify(result.selectModeRestored)}`);
         }
     });
+
+    it('handles global keyboard shortcuts for zoom (Ctrl+=, Ctrl+-, Ctrl+0) and page jump (Home, End)', async () => {
+        const result = await browser.executeAsync((done: (val: any) => void) => {
+            const zoomSelect = document.getElementById('pdf-zoom-select') as HTMLSelectElement | null;
+            const pageInput = document.getElementById('pdf-current-page-input') as HTMLInputElement | null;
+
+            // 1. Zoom in with Ctrl+=
+            window.dispatchEvent(new KeyboardEvent('keydown', {
+                key: '=',
+                code: 'Equal',
+                ctrlKey: true,
+                bubbles: true,
+                cancelable: true,
+            }));
+
+            setTimeout(() => {
+                const zoomAfterIn1 = zoomSelect?.value;
+
+                // Zoom in again with Ctrl++
+                window.dispatchEvent(new KeyboardEvent('keydown', {
+                    key: '+',
+                    code: 'Equal',
+                    ctrlKey: true,
+                    bubbles: true,
+                    cancelable: true,
+                }));
+
+                setTimeout(() => {
+                    const zoomAfterIn2 = zoomSelect?.value;
+
+                    // 2. Zoom out with Ctrl+-
+                    window.dispatchEvent(new KeyboardEvent('keydown', {
+                        key: '-',
+                        code: 'Minus',
+                        ctrlKey: true,
+                        bubbles: true,
+                        cancelable: true,
+                    }));
+
+                    setTimeout(() => {
+                        const zoomAfterOut = zoomSelect?.value;
+
+                        // 3. Reset zoom with Ctrl+0
+                        window.dispatchEvent(new KeyboardEvent('keydown', {
+                            key: '0',
+                            code: 'Digit0',
+                            ctrlKey: true,
+                            bubbles: true,
+                            cancelable: true,
+                        }));
+
+                        setTimeout(() => {
+                            const zoomAfterReset = zoomSelect?.value;
+
+                            // 4. Jump to End
+                            window.dispatchEvent(new KeyboardEvent('keydown', {
+                                key: 'End',
+                                code: 'End',
+                                bubbles: true,
+                                cancelable: true,
+                            }));
+
+                            setTimeout(() => {
+                                const pageAfterEnd = pageInput?.value;
+
+                                // 5. Jump to Home
+                                window.dispatchEvent(new KeyboardEvent('keydown', {
+                                    key: 'Home',
+                                    code: 'Home',
+                                    bubbles: true,
+                                    cancelable: true,
+                                }));
+
+                                setTimeout(() => {
+                                    const pageAfterHome = pageInput?.value;
+                                    done({
+                                        zoomAfterIn1,
+                                        zoomAfterIn2,
+                                        zoomAfterOut,
+                                        zoomAfterReset,
+                                        pageAfterEnd,
+                                        pageAfterHome,
+                                    });
+                                }, 150);
+                            }, 150);
+                        }, 150);
+                    }, 150);
+                }, 150);
+            }, 150);
+        });
+
+        if (result.zoomAfterIn1 !== '1.25') {
+            throw new Error(`Expected zoomAfterIn1 '1.25', got: ${result.zoomAfterIn1}`);
+        }
+        if (result.zoomAfterIn2 !== '1.5') {
+            throw new Error(`Expected zoomAfterIn2 '1.5', got: ${result.zoomAfterIn2}`);
+        }
+        if (result.zoomAfterOut !== '1.25') {
+            throw new Error(`Expected zoomAfterOut '1.25', got: ${result.zoomAfterOut}`);
+        }
+        if (result.zoomAfterReset !== '1' && result.zoomAfterReset !== '1.0') {
+            throw new Error(`Expected zoomAfterReset '1' or '1.0', got: ${result.zoomAfterReset}`);
+        }
+        if (Number(result.pageAfterEnd) <= 1) {
+            throw new Error(`Expected pageAfterEnd > 1, got: ${result.pageAfterEnd}`);
+        }
+        if (result.pageAfterHome !== '1') {
+            throw new Error(`Expected pageAfterHome '1', got: ${result.pageAfterHome}`);
+        }
+    });
 });

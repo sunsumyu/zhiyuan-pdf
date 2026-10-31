@@ -301,4 +301,126 @@ describe('Desktop UI Interactions Contract (ADR-0054)', () => {
         expect(isHandToolActive()).toBe(false);
         expect(scroller.style.cursor).toBe('');
     });
+
+    it('contract 7: keyboard handler intercepts Ctrl+=, Ctrl+-, and Ctrl+0 and delegates to zoom controls', () => {
+        const zoomInMock = vi.fn();
+        const zoomOutMock = vi.fn();
+        const resetZoomMock = vi.fn();
+        const deps: any = {
+            isTextEditEnabled: () => false,
+            getScrollContainer: () => ({ offsetParent: {} } as any),
+            openFind: vi.fn(),
+            undo: vi.fn(),
+            redo: vi.fn(),
+            toggleBold: vi.fn(),
+            toggleItalic: vi.fn(),
+            toggleUnderline: vi.fn(),
+            prevPage: vi.fn(),
+            nextPage: vi.fn(),
+            zoomIn: zoomInMock,
+            zoomOut: zoomOutMock,
+            resetZoom: resetZoomMock,
+        };
+
+        const handler = createPdfKeyboardShortcutHandler(deps);
+
+        // Test Ctrl+= (or Ctrl++)
+        let prevented = false;
+        handler({
+            ctrlKey: true,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+            key: '=',
+            code: 'Equal',
+            target: { tagName: 'DIV' },
+            preventDefault: () => { prevented = true; },
+            stopPropagation: () => {},
+        } as unknown as KeyboardEvent);
+        expect(prevented).toBe(true);
+        expect(zoomInMock).toHaveBeenCalledTimes(1);
+
+        // Test Ctrl+-
+        prevented = false;
+        handler({
+            ctrlKey: true,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+            key: '-',
+            code: 'Minus',
+            target: { tagName: 'DIV' },
+            preventDefault: () => { prevented = true; },
+            stopPropagation: () => {},
+        } as unknown as KeyboardEvent);
+        expect(prevented).toBe(true);
+        expect(zoomOutMock).toHaveBeenCalledTimes(1);
+
+        // Test Ctrl+0
+        prevented = false;
+        handler({
+            ctrlKey: true,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+            key: '0',
+            code: 'Digit0',
+            target: { tagName: 'DIV' },
+            preventDefault: () => { prevented = true; },
+            stopPropagation: () => {},
+        } as unknown as KeyboardEvent);
+        expect(prevented).toBe(true);
+        expect(resetZoomMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('contract 8: keyboard handler intercepts Home and End to jump to first and last pages', () => {
+        const firstPageMock = vi.fn();
+        const lastPageMock = vi.fn();
+        const deps: any = {
+            isTextEditEnabled: () => false,
+            getScrollContainer: () => ({ offsetParent: {} } as any),
+            openFind: vi.fn(),
+            undo: vi.fn(),
+            redo: vi.fn(),
+            toggleBold: vi.fn(),
+            toggleItalic: vi.fn(),
+            toggleUnderline: vi.fn(),
+            prevPage: vi.fn(),
+            nextPage: vi.fn(),
+            firstPage: firstPageMock,
+            lastPage: lastPageMock,
+        };
+
+        const handler = createPdfKeyboardShortcutHandler(deps);
+
+        // Test Home
+        let prevented = false;
+        handler({
+            ctrlKey: false,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+            key: 'Home',
+            target: { tagName: 'DIV' },
+            preventDefault: () => { prevented = true; },
+            stopPropagation: () => {},
+        } as unknown as KeyboardEvent);
+        expect(prevented).toBe(true);
+        expect(firstPageMock).toHaveBeenCalledTimes(1);
+
+        // Test End
+        prevented = false;
+        handler({
+            ctrlKey: false,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+            key: 'End',
+            target: { tagName: 'DIV' },
+            preventDefault: () => { prevented = true; },
+            stopPropagation: () => {},
+        } as unknown as KeyboardEvent);
+        expect(prevented).toBe(true);
+        expect(lastPageMock).toHaveBeenCalledTimes(1);
+    });
 });

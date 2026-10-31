@@ -4,6 +4,30 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31（三）— 桌面端核心快捷键（缩放与文档首尾导航）实机闭环（ADR-0059）
+
+- **立项**：深入排查桌面端（Tauri WebView2）运行环境下的用户全局快捷键交互。发现缺失标准 PDF 核心快捷键，且未消费的按键会触发 WebView2 默认整页缩放（打乱工具栏和布局并破坏 Rust Canvas DPR 对齐）。
+- **取证（ADR-0059）**：
+  1. **WebView2 原生缩放劫持**：按 `Ctrl + =` / `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` 时未调用 `event.preventDefault()`，WebView2 触发全窗口缩放，UI 和 Canvas 出现排版混乱。
+  2. **文档首尾跳转缺失**：在非编辑状态下按下 `Home` / `End`（及 `Ctrl+Home` / `Ctrl+End`），未能跳至文档第 1 页或最后一页。
+  3. **文本编辑保护机制**：需确保在 `<input>`、`<textarea>` 或 contenteditable 中，光标移动行为不受跳页拦截影响。
+- **红灯契约先行**：
+  - `src/__tests__/desktop_ui_interactions_contract.test.ts` 补充 contract 7（`Ctrl+=`, `Ctrl+-`, `Ctrl+0` 拦截委托与 preventDefault）与 contract 8（`Home`, `End` 文档首尾跳转与输入框守卫），先红后绿。
+  - `tests/e2e/specs/desktop_ui_controls.spec.ts` 新增全局快捷键实机 E2E 用例（`Ctrl+=` 125% -> `Ctrl++` 150% -> `Ctrl+-` 125% -> `Ctrl+0` 100%，`End` 跳至第 4 页，`Home` 跳回第 1 页）。
+- **最小实现**：
+  - `src/bridge/viewer/pdf_keyboard.ts`：扩展 `PdfKeyboardShortcutDeps`（`firstPage`, `lastPage`, `zoomIn`, `zoomOut`, `resetZoom`）；精准拦截缩放按键并消费默认行为；处理 `Home`/`End` 并在 `isPlainEditableTarget` 时放行。
+  - `src/bridge/viewer/pdf_viewer_api.ts`：新增 `firstPage()`, `lastPage()`, `resetZoom()` 并挂载至全局。
+  - `src/bridge/viewer/pdf_runtime.ts`：将键盘处理器依赖项连接至 `PdfViewerAPI`。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：29 passed
+  - `npx vitest run src/__tests__/`：58 files / 298 passed
+  - `cargo clippy`：native + wasm32 双目标 0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+  - 实机桌面 E2E：`desktop_ui_controls.spec.ts` (10/10 passed), `zoom_dom_behavior.spec.ts` (1/1 passed)
+- **工作区外部改动**：rag-ingest 在制品依然未触碰、未提交。
+
+
 ## 会话 2026-10-31（二）— 清退编辑输入路径诊断残留（ADR-0058）
 
 - **立项**：对审计遗留项 B1（`createEditorHost` divergent change，现 769 行）

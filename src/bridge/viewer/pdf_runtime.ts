@@ -529,6 +529,11 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
         toggleUnderline: () => void editorHost.applyFormatAction({ type: 'toggleUnderline' }),
         prevPage: () => { const api = getPdfViewerAPI(); if (api) void api.prevPage(); },
         nextPage: () => { const api = getPdfViewerAPI(); if (api) void api.nextPage(); },
+        firstPage: () => { const api = getPdfViewerAPI(); if (api) void api.firstPage(); },
+        lastPage: () => { const api = getPdfViewerAPI(); if (api) void api.lastPage(); },
+        zoomIn: () => { const api = getPdfViewerAPI(); if (api) void api.stepZoom(0.25); },
+        zoomOut: () => { const api = getPdfViewerAPI(); if (api) void api.stepZoom(-0.25); },
+        resetZoom: () => { const api = getPdfViewerAPI(); if (api) void api.resetZoom(); },
         print: () => {
             const printBtn = document.getElementById('pdf-print-btn');
             if (printBtn) printBtn.click();

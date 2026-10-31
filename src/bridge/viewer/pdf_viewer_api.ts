@@ -179,7 +179,23 @@ export class PdfViewerAPI {
         });
     }
 
+    async firstPage(): Promise<void> {
+        await this.goToPage(0);
+    }
+
+    async lastPage(): Promise<void> {
+        const pageCount = this.deps.readPageCount();
+        if (pageCount > 0) {
+            await this.goToPage(pageCount - 1);
+        }
+    }
+
     // === Zoom ===
+
+    async resetZoom(): Promise<void> {
+        await this.setZoom('1.0');
+    }
+
 
     async setZoom(val: string): Promise<void> {
         let zoom = parseFloat(val);
@@ -532,9 +548,12 @@ export function registerPdfViewerAPI(deps: PdfViewerApiDeps): PdfViewerAPI {
     w.openPdfFile = (path?: string) => globalApi!.openPdfFile(path);
     w.pdfPrevPage = () => globalApi!.prevPage();
     w.pdfNextPage = () => globalApi!.nextPage();
+    w.pdfFirstPage = () => globalApi!.firstPage();
+    w.pdfLastPage = () => globalApi!.lastPage();
     w.pdfRunPageTurnBench = (options?: PageTurnBenchOptions) =>
         runPageTurnBench(options, deps.readCurrentPage);
     w.pdfZoomChange = (val: string) => globalApi!.setZoom(val);
+    w.pdfResetZoom = () => globalApi!.resetZoom();
     w.closePdf = () => globalApi!.closePdf();
     w.pdfUndo = () => globalApi!.undo();
     w.pdfRedo = () => globalApi!.redo();
