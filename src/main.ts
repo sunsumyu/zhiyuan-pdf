@@ -4,6 +4,7 @@ import { plugin } from './bridge';
 import { getPdfViewerAPI } from './bridge/viewer/pdf_viewer_api';
 import { invalidateViewportGeometry } from './bridge/viewer/viewport_geometry';
 import { setHandToolActive } from './bridge/viewer/pdf_hand_tool';
+import { bindPdfDragDrop } from './bridge/viewer/pdf_drag_drop';
 import { invoke } from '@tauri-apps/api/core';
 // 开发期自验证探针：仅 dev 构建加载（挂 `window.verifyEditorBugs()`，DevTools 可直调）；
 // 生产 bundle 中 import.meta.env.DEV 为 false，该分支被整体剔除。
@@ -70,6 +71,17 @@ async function init() {
 
     openEmptyStateBtn?.addEventListener('click', () => {
         openBtn?.click();
+    });
+
+    // 拖拽打开 PDF 文件（支持桌面文件拖入与浏览器环境，防止 WebView2 页面导航）
+    bindPdfDragDrop({
+        container: document.getElementById('pdf-scroll-container') ?? document.body,
+        onFileDropped: async (pathOrUrl, fileName) => {
+            await handleFileOpen(pathOrUrl);
+            if (fileName && pathSpan && !pathOrUrl.includes(fileName)) {
+                pathSpan.textContent = fileName;
+            }
+        },
     });
 
     // 消费 inline script 已经选好的文件，或者通过 URL 参数传入的文件

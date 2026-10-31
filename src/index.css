@@ -433,6 +433,12 @@ body, html {
 
 /* --- Scroll Area --- */
 
+.pdf-drag-target-active {
+  outline: 2px dashed var(--accent-color, #6366f1) !important;
+  outline-offset: -4px !important;
+  background-color: rgba(99, 102, 241, 0.06) !important;
+}
+
 #pdf-scroll-container {
   flex: 1;
   overflow: auto;

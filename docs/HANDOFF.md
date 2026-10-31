@@ -4,6 +4,30 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31（四）— 桌面端与 Web 拖拽打开 PDF 文件管线实机闭环（ADR-0060）
+
+- **立项**：排查桌面端（Tauri + WebView2）高频入口操作——文件拖拽。发现此前查看器未拦截全局拖拽事件，用户拖拽 PDF 时 WebView2 会触发默认页面跳转（navigate to file://...），直接销毁前端 DOM 与 WASM 运行时，退化为 Edge 默认 PDF 预览器且清空所有编辑态。
+- **取证（ADR-0060）**：
+  1. **WebView2 原生页面劫持与奔溃**：未调用 `e.preventDefault()` 拦截 `dragover` / `drop` 时，WebView2 默认将页面跳转至拖拽文件路径，造成严重的状态丢失与会话销毁。
+  2. **缺乏统一拖拽通道**：缺乏封装良好的单写者拖拽管道，无法在桌面（Tauri 原生事件）与 Web 环境下无缝摄入 PDF。
+  3. **视觉反馈缺失**：拖拽至视口时缺乏悬停高亮提示。
+- **红灯契约先行**：
+  - `src/__tests__/desktop_ui_interactions_contract.test.ts` 补充 contract 9（拖拽拦截 preventDefault、文件提取与回调）与 contract 10（非 PDF 过滤与批量 PDF 提取），先红后绿。
+  - `tests/e2e/specs/desktop_ui_controls.spec.ts` 新增拖拽事件实机 E2E 规格（验证 dragover / drop 成功拦截并动态切换 `.pdf-drag-target-active`）。
+- **最小实现**：
+  - `src/bridge/viewer/pdf_drag_drop.ts`：实现 `bindPdfDragDrop`，统一管理 Web 标准 Drag-and-Drop 与 Tauri 2.0 WebviewWindow `onDragDropEvent`；在全局安装安全网防止逃逸跳转；精准过滤并提取合法 PDF 文件路径。
+  - `src/index.css`：新增 `.pdf-drag-target-active` 拖拽高亮视口样式。
+  - `src/main.ts`：将拖拽管道与 `handleFileOpen` 单入口完成绑定。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：29 passed
+  - `npx vitest run src/__tests__/`：58 files / 300 passed
+  - `cargo clippy`：native + wasm32 双目标 0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+  - 实机桌面 E2E：`desktop_ui_controls.spec.ts` (11/11 passed)
+- **工作区外部改动**：rag-ingest 在制品依然未触碰、未提交。
+
+
 ## 会话 2026-10-31（三）— 桌面端核心快捷键（缩放与文档首尾导航）实机闭环（ADR-0059）
 
 - **立项**：深入排查桌面端（Tauri WebView2）运行环境下的用户全局快捷键交互。发现缺失标准 PDF 核心快捷键，且未消费的按键会触发 WebView2 默认整页缩放（打乱工具栏和布局并破坏 Rust Canvas DPR 对齐）。

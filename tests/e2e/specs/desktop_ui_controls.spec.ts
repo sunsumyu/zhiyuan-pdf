@@ -537,4 +537,46 @@ describe('Desktop UI controls end-to-end wiring (ADR-0053)', () => {
             throw new Error(`Expected pageAfterHome '1', got: ${result.pageAfterHome}`);
         }
     });
+
+    it('intercepts drag-and-drop events on #pdf-scroll-container with visual feedback (ADR-0060)', async () => {
+        const result = await browser.execute(() => {
+            const scroller = document.getElementById('pdf-scroll-container') as HTMLElement | null;
+            if (!scroller) return { error: 'scroller not found' };
+
+            // 1. Dispatch dragover
+            const dragOver = new DragEvent('dragover', { bubbles: true, cancelable: true });
+            scroller.dispatchEvent(dragOver);
+            const overPrevented = dragOver.defaultPrevented;
+            const hasClassDuringOver = scroller.classList.contains('pdf-drag-target-active');
+
+            // 2. Dispatch dragleave
+            const dragLeave = new DragEvent('dragleave', { bubbles: true, cancelable: true });
+            scroller.dispatchEvent(dragLeave);
+            const hasClassAfterLeave = scroller.classList.contains('pdf-drag-target-active');
+
+            // 3. Dispatch drop
+            const drop = new DragEvent('drop', { bubbles: true, cancelable: true });
+            scroller.dispatchEvent(drop);
+            const dropPrevented = drop.defaultPrevented;
+            const hasClassAfterDrop = scroller.classList.contains('pdf-drag-target-active');
+
+            return {
+                overPrevented,
+                hasClassDuringOver,
+                hasClassAfterLeave,
+                dropPrevented,
+                hasClassAfterDrop,
+            };
+        });
+
+        if (!result.overPrevented || !result.hasClassDuringOver) {
+            throw new Error(`dragover not properly intercepted or missing visual class: ${JSON.stringify(result)}`);
+        }
+        if (result.hasClassAfterLeave) {
+            throw new Error(`dragleave failed to clear active class: ${JSON.stringify(result)}`);
+        }
+        if (!result.dropPrevented || result.hasClassAfterDrop) {
+            throw new Error(`drop not properly intercepted: ${JSON.stringify(result)}`);
+        }
+    });
 });

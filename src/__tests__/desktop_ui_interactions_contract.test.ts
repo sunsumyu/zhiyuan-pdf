@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { syncResumeAiApiKeySection } from '../bridge/ai/resume_ai_panel_state_view';
 import { createPdfKeyboardShortcutHandler } from '../bridge/viewer/pdf_keyboard';
 import { setHandToolActive, isHandToolActive } from '../bridge/viewer/pdf_hand_tool';
+import { bindPdfDragDrop } from '../bridge/viewer/pdf_drag_drop';
 
 function installFakeDom(html: string) {
     const dom = {
@@ -422,5 +423,139 @@ describe('Desktop UI Interactions Contract (ADR-0054)', () => {
         } as unknown as KeyboardEvent);
         expect(prevented).toBe(true);
         expect(lastPageMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('contract 9: bindPdfDragDrop intercepts dragover and drop events with preventDefault and opens valid PDF', () => {
+        const onFileDropped = vi.fn();
+        const classes = new Set<string>();
+        const listeners = new Map<string, any[]>();
+        const container: any = {
+            tagName: 'DIV',
+            classList: {
+                add: (c: string) => classes.add(c),
+                remove: (c: string) => classes.delete(c),
+                contains: (c: string) => classes.has(c),
+            },
+            contains: (child: any) => child === container,
+            addEventListener: (type: string, fn: any) => {
+                const list = listeners.get(type) ?? [];
+                list.push(fn);
+                listeners.set(type, list);
+            },
+            removeEventListener: (type: string, fn: any) => {
+                const list = listeners.get(type) ?? [];
+                listeners.set(type, list.filter((item) => item !== fn));
+            },
+            dispatchEvent: (event: any) => {
+                const list = listeners.get(event.type) ?? [];
+                for (const fn of list) fn(event);
+                return !event.defaultPrevented;
+            },
+        };
+
+        const unbind = bindPdfDragDrop({
+            container,
+            onFileDropped,
+        });
+
+        // 1. dragover should be prevented
+        let overPrevented = false;
+        const dragOverEvent: any = {
+            type: 'dragover',
+            defaultPrevented: false,
+            preventDefault: () => { dragOverEvent.defaultPrevented = true; overPrevented = true; },
+            stopPropagation: () => {},
+            dataTransfer: {},
+        };
+        container.dispatchEvent(dragOverEvent);
+        expect(overPrevented).toBe(true);
+        expect(container.classList.contains('pdf-drag-target-active')).toBe(true);
+
+        // 2. drop should be prevented and extract PDF file
+        let dropPrevented = false;
+        const dropEvent: any = {
+            type: 'drop',
+            defaultPrevented: false,
+            preventDefault: () => { dropEvent.defaultPrevented = true; dropPrevented = true; },
+            stopPropagation: () => {},
+            dataTransfer: {
+                files: [
+                    { name: 'resume.pdf', path: 'C:/docs/resume.pdf', type: 'application/pdf' },
+                ],
+            },
+        };
+        container.dispatchEvent(dropEvent);
+        expect(dropPrevented).toBe(true);
+        expect(container.classList.contains('pdf-drag-target-active')).toBe(false);
+        expect(onFileDropped).toHaveBeenCalledWith('C:/docs/resume.pdf', 'resume.pdf');
+
+        unbind();
+    });
+
+    it('contract 10: bindPdfDragDrop ignores non-pdf files and filters first valid PDF from batch', () => {
+        const onFileDropped = vi.fn();
+        const classes = new Set<string>();
+        const listeners = new Map<string, any[]>();
+        const container: any = {
+            tagName: 'DIV',
+            classList: {
+                add: (c: string) => classes.add(c),
+                remove: (c: string) => classes.delete(c),
+                contains: (c: string) => classes.has(c),
+            },
+            contains: (child: any) => child === container,
+            addEventListener: (type: string, fn: any) => {
+                const list = listeners.get(type) ?? [];
+                list.push(fn);
+                listeners.set(type, list);
+            },
+            removeEventListener: (type: string, fn: any) => {
+                const list = listeners.get(type) ?? [];
+                listeners.set(type, list.filter((item) => item !== fn));
+            },
+            dispatchEvent: (event: any) => {
+                const list = listeners.get(event.type) ?? [];
+                for (const fn of list) fn(event);
+                return !event.defaultPrevented;
+            },
+        };
+
+        const unbind = bindPdfDragDrop({
+            container,
+            onFileDropped,
+        });
+
+        // Drop non-pdf file (e.g. image or text)
+        const dropInvalid: any = {
+            type: 'drop',
+            defaultPrevented: false,
+            preventDefault: () => {},
+            stopPropagation: () => {},
+            dataTransfer: {
+                files: [
+                    { name: 'photo.png', path: 'C:/docs/photo.png', type: 'image/png' },
+                ],
+            },
+        };
+        container.dispatchEvent(dropInvalid);
+        expect(onFileDropped).not.toHaveBeenCalled();
+
+        // Drop mixed files (picks first PDF)
+        const dropMixed: any = {
+            type: 'drop',
+            defaultPrevented: false,
+            preventDefault: () => {},
+            stopPropagation: () => {},
+            dataTransfer: {
+                files: [
+                    { name: 'notes.txt', path: 'C:/docs/notes.txt', type: 'text/plain' },
+                    { name: 'contract.pdf', path: 'C:/docs/contract.pdf', type: 'application/pdf' },
+                ],
+            },
+        };
+        container.dispatchEvent(dropMixed);
+        expect(onFileDropped).toHaveBeenCalledWith('C:/docs/contract.pdf', 'contract.pdf');
+
+        unbind();
     });
 });
