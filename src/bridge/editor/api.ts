@@ -197,11 +197,11 @@ export function paste(text: string): EditorResponse | null {
     return getSession()?.paste(text) ?? null;
 }
 
-export function undo(): EditorResponse | null {
+export function undo(): EditorResponse<ApplyCommandResult> | null {
     return getSession()?.undo() ?? null;
 }
 
-export function redo(): EditorResponse | null {
+export function redo(): EditorResponse<ApplyCommandResult> | null {
     return getSession()?.redo() ?? null;
 }
 

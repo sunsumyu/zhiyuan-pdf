@@ -29,6 +29,9 @@ export type PdfViewerApiDeps = {
     editorHost: {
         clear: () => void;
         isTextEditEnabled: () => boolean;
+        isActive?: () => boolean;
+        undo?: () => Promise<boolean>;
+        redo?: () => Promise<boolean>;
         commitActiveEditor: () => Promise<unknown>;
         saveEdits: () => Promise<{
             saved?: boolean;
@@ -217,6 +220,10 @@ export class PdfViewerAPI {
     // === Edit Operations ===
 
     async undo(): Promise<void> {
+        if (this.deps.editorHost.isActive?.()) {
+            const handled = await this.deps.editorHost.undo?.();
+            if (handled) return;
+        }
         if (this.deps.editorHost.isTextEditEnabled()) {
             await this.deps.editorHost.commitActiveEditor();
         }
@@ -230,6 +237,10 @@ export class PdfViewerAPI {
     }
 
     async redo(): Promise<void> {
+        if (this.deps.editorHost.isActive?.()) {
+            const handled = await this.deps.editorHost.redo?.();
+            if (handled) return;
+        }
         if (this.deps.editorHost.isTextEditEnabled()) {
             await this.deps.editorHost.commitActiveEditor();
         }

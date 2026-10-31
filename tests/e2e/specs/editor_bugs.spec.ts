@@ -179,4 +179,57 @@ describe('Editor interaction bugs', () => {
             },
         );
     });
+
+    it('Bug 3: undo inside active editor reverts in-block edits without closing editor', async () => {
+        // 1. Ensure we have an active editor
+        let ta = await readActiveTextarea();
+        if (!ta) {
+            const pPoint = await getParagraphCenterPoint();
+            if (pPoint) await clickAtViewportPoint(pPoint.x, pPoint.y);
+            await browser.waitUntil(async () => !!(await readActiveTextarea()), { timeout: 3000 });
+            ta = await readActiveTextarea();
+        }
+        if (!ta) throw new Error('Active editor textarea not found');
+
+        // 2. Insert new text via input event
+        await browser.execute((insertStr: string) => {
+            const textarea = (document.getElementById('pdf-editor-textarea-vector') as HTMLTextAreaElement | null)
+                ?? document.querySelector('textarea:focus') as HTMLTextAreaElement | null;
+            if (!textarea) return;
+            textarea.value = textarea.value + insertStr;
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        }, ' [TEST_UNDO]');
+
+        await browser.waitUntil(
+            async () => {
+                const current = await readActiveTextarea();
+                return current?.value.includes('[TEST_UNDO]');
+            },
+            { timeout: 3000, timeoutMsg: 'New text was not applied to textarea' },
+        );
+
+        // 3. Trigger Undo via api().undo()
+        await browser.execute(async () => {
+            const api = (window as any).getPdfViewerAPI?.();
+            await api?.undo();
+        });
+
+        // 4. Verify that editor remains open and the text is reverted
+        await browser.waitUntil(
+            async () => {
+                const state = await browser.execute(() => {
+                    const ta = (document.getElementById('pdf-editor-textarea-vector') as HTMLTextAreaElement | null)
+                        ?? document.querySelector('textarea:focus') as HTMLTextAreaElement | null;
+                    const shell = document.getElementById('pdf-editor-shell-vector');
+                    const isOpen = shell ? getComputedStyle(shell).display !== 'none' : false;
+                    return {
+                        isOpen,
+                        value: ta?.value ?? '',
+                    };
+                });
+                return state.isOpen && !state.value.includes('[TEST_UNDO]');
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'In-block undo failed to revert text or prematurely closed editor' },
+        );
+    });
 });

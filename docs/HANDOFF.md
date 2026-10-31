@@ -4,6 +4,28 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31（八）— 段落编辑内撤销重做分层权威与防误杀闭环
+
+- **立项**：深入排查文本段落编辑状态下的交互历史与撤销行为，根治在编辑态下按 Ctrl+Z 导致正在编辑的草稿被强制早提交为只读补丁、无法撤销段落内输入并误退外部历史的严重缺陷。
+- **取证（Postmortem: 2026-10-31-editor-in-block-undo-redo）**：
+  1. **`pdf_viewer_api.ts` 盲目 commitActiveEditor()**：无论用户是否处于打字草稿态，触发 `api.undo()` / `api.redo()` 时无条件直接 commitActiveEditor，不仅将错误内容固化，还直接阻断了段落内细粒度撤销。
+  2. **分层历史路由断路**：WASM 虽然内置了 `LocalEditHistory` 并导出了 `activeEditorUndo` / `activeEditorRedo`，但 TS 侧 `editorHost` 并未实现 `isActive`、`undo`、`redo`，也未接管 textarea 与 Rust 矢量画布的撤销重渲染闭环。
+- **红灯契约先行**：
+  - 新增 `src/__tests__/editor_in_block_undo_contract.test.ts`，验证处于编辑激活态时优先执行段落内撤销/重做，严禁提前 commit 与调用文档级 history（实现前红 3 failed → 实现后全绿 4 passed）。
+- **最小实现**：
+  - `src/bridge/editor/api.ts`：补齐 `undo()` / `redo()` 返回类型 `EditorResponse<ApplyCommandResult> | null`。
+  - `src/bridge/editor/index.ts`：在 `editorHost` 上实现 `isActive()`、`undo()` 和 `redo()`，在撤销/重做执行后通过 `withSuppressedNativeInput` 更新隐藏 textarea 的 value 与 caret，并调用 `renderActiveEditor` 重新渲染 Rust 矢量画布。
+  - `src/bridge/viewer/pdf_viewer_api.ts`：改造 `undo()` / `redo()`，优先判断 `editorHost.isActive()`，若段落内撤销成功则保持编辑态直接返回；在段落内历史耗尽或非编辑态时再安全降级至文档级历史撤销。
+  - `tests/e2e/specs/editor_bugs.spec.ts`：扩展 Bug 3 实机 WebView2 验证，验证段落内编辑后按 `api.undo()` 准确回退文字且段落保持编辑激活态。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：31 passed
+  - `npx vitest run src/__tests__/`：61 files / 310 passed (100%)
+  - `cargo clippy`：native core + wasm32-unknown-unknown 双目标 0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+  - 实机桌面 E2E：`editor_bugs.spec.ts` (3/3 passed)
+- **工作区外部改动**：外部保留文件（`crates/pdf-viewer-core/src/rag/`, `crates/rag-ingest/`, `docs/adr/0043-pdf-rag-ingest-pipeline.md`, `Cargo.toml`, `Cargo.lock`, `crates/pdf-viewer-core/src/lib.rs`）严格未触碰、未暂存、未提交。
+
 ## 会话 2026-10-31（七）— 全局查找跨页导航与书签状态同步实机闭环
 
 - **立项**：深入排查桌面端实机交互，挖掘并根治全局搜索跨页断路与侧边栏书签翻页状态脱节两大交互缺陷。

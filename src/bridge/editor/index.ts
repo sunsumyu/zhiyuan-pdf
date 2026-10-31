@@ -60,6 +60,9 @@ type EditorHost = {
     hasPendingEdits: () => boolean;
     setTextEditEnabled: (enabled: boolean) => void;
     isTextEditEnabled: () => boolean;
+    isActive: () => boolean;
+    undo: () => Promise<boolean>;
+    redo: () => Promise<boolean>;
 };
 
 // ── Implementation ──────────────────────────────────────────────
@@ -798,5 +801,53 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             }
         },
         isTextEditEnabled: () => !!readLegacySnapshot()?.enabled,
+        isActive: () => {
+            const snapshot = readLegacySnapshot();
+            return !!snapshot?.activeTarget || api.isActive();
+        },
+        undo: async () => {
+            const isCurrentlyActive = !!readLegacySnapshot()?.activeTarget || api.isActive();
+            if (!isCurrentlyActive) return false;
+            const res = api.undo();
+            if (!res?.ok || !res.data) return false;
+            const result = res.data;
+            if (Number.isFinite(result.caretIndex) && result.caretIndex >= 0) {
+                rememberRustCaret(result.caretIndex);
+            }
+            const nodes = ensureNodes();
+            if (nodes?.textarea) {
+                withSuppressedNativeInput(() => {
+                    if (result.draftText != null) nodes.textarea.value = result.draftText;
+                    if (Number.isFinite(result.caretIndex) && result.caretIndex >= 0) {
+                        writeTextareaCaret(nodes.textarea, result.caretIndex);
+                    }
+                });
+            }
+            renderActiveEditor(getLastDisplayZoom());
+            syncFormatButtons();
+            return true;
+        },
+        redo: async () => {
+            const isCurrentlyActive = !!readLegacySnapshot()?.activeTarget || api.isActive();
+            if (!isCurrentlyActive) return false;
+            const res = api.redo();
+            if (!res?.ok || !res.data) return false;
+            const result = res.data;
+            if (Number.isFinite(result.caretIndex) && result.caretIndex >= 0) {
+                rememberRustCaret(result.caretIndex);
+            }
+            const nodes = ensureNodes();
+            if (nodes?.textarea) {
+                withSuppressedNativeInput(() => {
+                    if (result.draftText != null) nodes.textarea.value = result.draftText;
+                    if (Number.isFinite(result.caretIndex) && result.caretIndex >= 0) {
+                        writeTextareaCaret(nodes.textarea, result.caretIndex);
+                    }
+                });
+            }
+            renderActiveEditor(getLastDisplayZoom());
+            syncFormatButtons();
+            return true;
+        },
     };
 }
