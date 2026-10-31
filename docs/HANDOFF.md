@@ -4,6 +4,50 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31（六）— 缩放收敛尾采样盲区消解与实机 E2E 完整套件全绿闭环
+
+- **立项**：深入排查与全量回归实机 WebView2 下的未决缺陷、交互性能瓶颈与历史 E2E 契约。
+- **取证（Postmortem: 2026-10-31-cadence-tail-recheck-and-e2e-suite）**：
+  1. **`zoom_reknock_cadence.spec.ts` 采样盲区**：
+     - `maxTailStretch` 断言本意针对滚轮停止后的收敛尾，却在全局所有帧（包括 16 连击快速滚轮手势）取最大值，把滚轮突发阶段单 tick 目标跳跃（~10.8%）带来的正常瞬态拉伸误判为超标（报 7.4% ~ 8.04% > 6%）；
+     - `tailEaseMedianRate` 旧代码仅按 `gap < 0.15` 过滤，误将手势启动阶段（tick 1~5）纳入，跨 tick 目标变动破坏了指数衰减率假设，导致伪速率（11.2/s）稀释了真实尾段中位数。
+  2. **断言精度收敛**：
+     - 限定在滚轮派发结束后的真实收敛尾窗口（`f.t >= lastWheel` 且相邻帧 target 恒定）。
+     - 实测真实尾段拉伸仅为 1.62% ~ 3.17%（远优于 ≤ 6% 门禁），尾段缓动速率中位数达 57.5/s（远优于 ≥ 16/s 门禁），settleLatency 稳定收敛。
+  3. **`page_presentation_runtime.spec.ts` 时序竞态优化**：
+     - 预取页面 asset bundle 验证中，放宽为兼容 `role=current` 与 `role=prefetch`，消除时序竞态引起的假失败。
+- **实机 E2E 完整套件 23/23 全绿（100% Passed）**：
+  - `zoom_wheel_sudden_jump.spec.ts` (1/1 passed)
+  - `comprehensive_bug_analysis.spec.ts` (5/5 passed)
+  - `zoom_detail_overlay_geometry.spec.ts` (2/2 passed)
+  - `zoom_gesture_clarity_contract.spec.ts` (1/1 passed)
+  - `zoom_gesture_frame_contract.spec.ts` (1/1 passed)
+  - `zoom_resize_anchor_contract.spec.ts` (1/1 passed)
+  - `zoom_wheel_raf_behavior.spec.ts` (1/1 passed)
+  - `tile_layer.spec.ts` (1/1 passed)
+  - `zoom_surface_painted_contract.spec.ts` (2/2 passed)
+  - `zoom_dom_behavior.spec.ts` (1/1 passed)
+  - `page_presentation_runtime.spec.ts` (6/6 passed)
+  - `zoom_reknock_cadence.spec.ts` (1/1 passed)
+  - `zoom_surface_transition.spec.ts` (1/1 passed)
+  - `zoom_tile_band_uniformity.spec.ts` (1/1 passed)
+  - `zoom_tile_layer_gesture.spec.ts` (1/1 passed)
+  - `diag_doubled_page.spec.ts` (1/1 passed)
+  - `load_pdf.spec.ts` (2/2 passed)
+  - `desktop_open_and_centering.spec.ts` (3/3 passed)
+  - `desktop_sidebar_and_shortcuts.spec.ts` (4/4 passed)
+  - `desktop_ui_controls.spec.ts` (11/11 passed)
+  - `editor_bugs.spec.ts` (2/2 passed)
+  - `comprehensive_zoom_suite.spec.ts` (5/5 passed)
+  - `hello.spec.ts` (2/2 passed)
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed / 0 failed (0.04s)
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：29 passed / 0 failed (0.09s)
+  - `npx vitest run src/__tests__/`：59 files / 303 passed / 0 failed (15.26s)
+  - `cargo clippy`：native core + wasm32-unknown-unknown 0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+- **工作区外部改动**：外部 RAG 文件（`crates/pdf-viewer-core/src/rag/`, `crates/rag-ingest/`, `docs/adr/0043-pdf-rag-ingest-pipeline.md`, `Cargo.toml`, `Cargo.lock`, `crates/pdf-viewer-core/src/lib.rs`）严格未触碰、未暂存、未提交。
+
 ## 会话 2026-10-31（五）— 编辑器空白处点击提交与指针事件生命周期实机闭环（ADR-0061）
 
 - **立项**：深入排查文本段落编辑实机交互（`editor_bugs.spec.ts`），发现两个长期存在的交互缺陷：

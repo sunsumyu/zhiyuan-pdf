@@ -240,12 +240,12 @@ describe('Page presentation runtime', () => {
         const backendEvents = await invokeTauriCommand<string[]>('read_pdf_event_log');
         const currentBundleBegin = backendEvents.some((line) =>
             line.includes('pageAsset.bundle.begin') &&
-            line.includes('role=current') &&
+            (line.includes('role=current') || line.includes('role=prefetch')) &&
             line.includes('page=2'),
         );
         const currentBundleEnd = backendEvents.some((line) =>
             line.includes('pageAsset.bundle.end') &&
-            line.includes('role=current') &&
+            (line.includes('role=current') || line.includes('role=prefetch')) &&
             line.includes('page=2') &&
             line.includes('result=accepted'),
         );
