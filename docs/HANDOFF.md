@@ -4,6 +4,31 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31（二）— 清退编辑输入路径诊断残留（ADR-0058）
+
+- **立项**：对审计遗留项 B1（`createEditorHost` divergent change，现 769 行）
+  重新取证时，在**每次击键**的输入路径上撞见无条件
+  `console.log('[CARET-DIAG]', …)`——违反宪法 §〇.5【热路径洁净】。按死门禁
+  优先级，从 B1 结构项中**独立成环**先行清退。
+- **取证**：两处残留（`onBeforeInputRequested` 每击键 + `setupActiveEditor`
+  每次开编辑器），`git log -S` 定位引入于 `6281199`（2026-05-18 光标错位
+  修复的临时探针），docs/ 零引用 = 纯 debris；同文件 `logNode` 注释自证
+  "Rust structured logging handles this"；Rust 侧 `chain_trace!` 已承载同一
+  信息；`grep console.* src/bridge/editor/` 全目录仅此两处——其余
+  `console.warn` 均在真故障路径（§〇.5 保留），不进本轮。
+- **红灯契约先行**：`src/__tests__/editor_input_path_clean.test.ts` 2 例
+  （编辑桥零 CARET-DIAG 标记 / 编辑桥零无条件 `console.log|debug|info`）。
+  **实现前 2 红 → 实现后 2/2 绿**。
+- **最小实现**：删两条日志语句（含其字段对象分配）；**caret 修复实质
+  （`api.syncInput` 先于 `api.applyCommand`）零改动**。纯 TS，未动 Rust/wasm。
+- **门禁**：vitest **296**（294+2，58 文件）/ tsc 0 / TS 构建 0 /
+  **E2E editor_bugs 1/1 + desktop_ui_controls 9/9**（§六：TS 变更 → 先
+  `e2e:build`）。clippy/core/wasm 不涉及。
+- **工作区外部改动**：rag-ingest 在制品仍未触碰、未提交。
+- **下一循环候选**：B1 `createEditorHost` 提取（769 行 divergent change，
+  高风险，需独立行为契约 + 专项会话）；D scheduler/workflow 改名（core 多处
+  引用，收益小）。
+
 ## 会话 2026-10-31 — 格式化工具栏单写者同步与首帧滚动条居中补偿实机闭环（ADR-0057）
 
 - **立项**：承接用户反馈与截图，深入排查文字编辑格式化工具栏（Bold, Italic, Underline, Color, Font, Align）与编辑状态不同步、点击段落/按钮无状态回显问题，以及打开长 PDF 首帧垂直滚动条出现时页面水平居中产生 7.5px 偏差问题。
