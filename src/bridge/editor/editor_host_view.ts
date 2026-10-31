@@ -1,5 +1,5 @@
 const TARGET_LAYER_ID = 'pdf-editor-target-layer-vector';
-const EDITOR_SHELL_ID = 'pdf-editor-shell-vector';
+export const EDITOR_SHELL_ID = 'pdf-editor-shell-vector';
 const EDITOR_CANVAS_ID = 'pdf-editor-canvas-vector';
 const EDITOR_TEXTAREA_ID = 'pdf-editor-textarea-vector';
 const VECTOR_INTERACTION_ROOT_ID = 'pdf-interaction-root-vector';
@@ -313,7 +313,7 @@ export function hideEditorShell(nodes: EditorHostNodes): void {
 export function hideInteractionTargets(nodes: EditorHostNodes): void {
     nodes.targetLayer.innerHTML = '';
     nodes.targetLayer.style.display = 'none';
-    nodes.root.style.pointerEvents = 'none';
+        // Root layer must remain clickable for blank-area dismiss.
 }
 
 function showInteractionTargets(nodes: EditorHostNodes): void {
@@ -515,7 +515,6 @@ function bindTextareaEvents(textarea: HTMLTextAreaElement, deps: EditorHostViewD
 
     textarea.addEventListener('input', () => {
         if (deps.shouldSuppressNativeInput()) return;
-        if (!composing) return;
         deps.onCompositionSyncRequested(textarea);
     });
 

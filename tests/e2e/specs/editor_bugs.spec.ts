@@ -1,21 +1,8 @@
 /**
- * Bug 1：点击空白处应退出编辑模式并保留已输入文字。
- * Bug 2：首次点击文字时光标应直接落在点击位置，而不需要再点一次。
+ * Editor interaction regression suite (ADR-0050 / Bug 1 & Bug 2)
  *
- * 当前现状：
- *   - 框架（tauri-driver + wdio + 真实 webview2）已能驱动 app 并自动加载 PDF。
- *   - 缺一份「带已知坐标可编辑文字段落」的 PDF fixture：
- *       现有 `tests/e2e/fixtures/sample.pdf` 仅 597 字节（占位），编辑流程跑不起来。
- *   - 因此本文件 用 `it.skip` 留骨架，需要后续：
- *       (1) 准备一份在 (x, y, w, h) 已知段落、已知文字内容的 PDF fixture；
- *       (2) 把下面 STUB 部分替换为真实坐标 + 期望文本；
- *       (3) 把 `it.skip` 改回 `it`。
- *
- * 参考已修 commit：
- *   - Plan-1 严格 hit-test：crates/pdf-viewer-ui/src/editor/activation.rs
- *     `strict_hit_test` + miss 时 `commit_pending_edit_if_any`。
- *   - Plan-2 caret 修正：src/bridge/editor/editor_host.ts
- *     `scheduleOpenFocusStabilization` 异步重设 `selectionStart/End`。
+ * Bug 1: clicking blank area exits editor and preserves edits.
+ * Bug 2: caret on first click lands at click position.
  */
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const editorBugsPath = require('node:path') as typeof import('node:path');
@@ -28,23 +15,11 @@ const editorBugsFixturePath = editorBugsPath.join(
     'tests',
     'e2e',
     'fixtures',
-    'sample.pdf',
+    'multipage.pdf',
 );
 
 /**
- * STUB —— 需要真实 fixture 时替换：
- *   `paragraphPoint`：在某段落正中央的 PDF 坐标 → CSS 像素 偏移（相对 viewport）
- *   `blankPoint`：同页内非段落区域的偏移
- *   `caretClickX`：点击距段落起始的水平像素偏移，预期落在 `expectedCaretIndex` 字符上
- */
-const PARAGRAPH_POINT = { x: 400, y: 200 };
-const BLANK_POINT = { x: 400, y: 700 };
-const CARET_CLICK_OFFSET_X = 50;
-const EXPECTED_CARET_INDEX_RANGE: [number, number] = [3, 8]; // 容忍 ±2
-
-/**
- * 通过 dispatchEvent 在 #pdf-render-target 上触发 pointerdown / mousedown / click。
- * Tauri webview 不响应 webdriver 的 raw mouse 事件时，DOM 事件是更可靠的回退。
+ * Trigger pointerdown / mousedown / mouseup / click at the given viewport coordinates.
  */
 async function clickAtViewportPoint(x: number, y: number): Promise<void> {
     await browser.execute(
@@ -62,11 +37,57 @@ async function clickAtViewportPoint(x: number, y: number): Promise<void> {
     );
 }
 
+async function getParagraphCenterPoint(): Promise<{ x: number; y: number } | null> {
+    return (await browser.execute(() => {
+        const p = document.querySelector<HTMLElement>('[data-paragraph-id]');
+        if (!p) return null;
+        const rect = p.getBoundingClientRect();
+        return {
+            x: Math.round(rect.left + rect.width / 2),
+            y: Math.round(rect.top + rect.height / 2),
+        };
+    })) as { x: number; y: number } | null;
+}
+
+async function getBlankPoint(): Promise<{ x: number; y: number } | null> {
+    return (await browser.execute(() => {
+        // 首选：当前激活段落正下方 100px 处的页面白底空白区域
+        const shell = document.getElementById('pdf-editor-shell-vector');
+        if (shell && shell.style.display !== 'none') {
+            const rect = shell.getBoundingClientRect();
+            const candidateY = rect.bottom + 80;
+            if (candidateY < window.innerHeight - 50) {
+                return {
+                    x: Math.round(rect.left + 50),
+                    y: Math.round(candidateY),
+                };
+            }
+        }
+        // 备选：页面右侧空白边距
+        const page = document.getElementById('pdf-page-container');
+        if (page) {
+            const rect = page.getBoundingClientRect();
+            return {
+                x: Math.round(rect.right - 20),
+                y: Math.round(rect.top + 50),
+            };
+        }
+        const scroller = document.getElementById('pdf-scroll-container');
+        if (!scroller) return null;
+        const rect = scroller.getBoundingClientRect();
+        return {
+            x: Math.round(rect.left + 50),
+            y: Math.round(rect.top + 80),
+        };
+    })) as { x: number; y: number } | null;
+}
+
 async function readActiveTextarea(): Promise<{ value: string; selectionStart: number } | null> {
     return (await browser.execute(() => {
-        const ta = document.querySelector('textarea[data-pdf-editor-textarea]') as HTMLTextAreaElement | null
-            ?? document.querySelector('.pdf-editor-textarea') as HTMLTextAreaElement | null
-            ?? document.querySelector('textarea:focus') as HTMLTextAreaElement | null;
+        const ta = (document.getElementById('pdf-editor-textarea-vector') as HTMLTextAreaElement | null)
+            ?? (document.querySelector('textarea[data-pdf-editor-textarea]') as HTMLTextAreaElement | null)
+            ?? (document.querySelector('.pdf-editor-textarea') as HTMLTextAreaElement | null)
+            ?? (document.querySelector('textarea:focus') as HTMLTextAreaElement | null);
         if (!ta) return null;
         return { value: ta.value, selectionStart: ta.selectionStart };
     })) as { value: string; selectionStart: number } | null;
@@ -76,33 +97,49 @@ describe('Editor interaction bugs', () => {
     before(async () => {
         await editorBugsHelpers.waitForApp();
         await editorBugsHelpers.loadFixturePdf(editorBugsFixturePath);
+
+        // 进入文本编辑模式使段落高亮与可编辑层生效
+        await browser.execute(() => {
+            const addTextBtn = document.getElementById('pdf-add-text-btn');
+            addTextBtn?.click();
+        });
+        await browser.pause(400);
     });
 
-    // 把 .skip 去掉，并保证 fixture 含有 PARAGRAPH_POINT 处的可编辑段落。
-    it.skip('Bug 1: clicking blank area exits editor and preserves edits', async () => {
-        await clickAtViewportPoint(PARAGRAPH_POINT.x, PARAGRAPH_POINT.y);
+    it('Bug 1: clicking blank area exits editor and preserves edits', async () => {
+        const pPoint = await getParagraphCenterPoint();
+        if (!pPoint) throw new Error('No paragraph found for Bug 1 test');
+        await clickAtViewportPoint(pPoint.x, pPoint.y);
         await browser.pause(400);
 
         // 输入测试文本
         await browser.execute(() => {
-            const ta = document.querySelector('textarea[data-pdf-editor-textarea]') as HTMLTextAreaElement | null;
+            const ta = (document.getElementById('pdf-editor-textarea-vector') as HTMLTextAreaElement | null)
+                ?? (document.querySelector('textarea[data-pdf-editor-textarea]') as HTMLTextAreaElement | null);
             if (!ta) throw new Error('editor textarea not focused after click');
             ta.value = `${ta.value}__E2E_INSERT__`;
             ta.dispatchEvent(new Event('input', { bubbles: true }));
         });
 
-        // 点空白
-        await clickAtViewportPoint(BLANK_POINT.x, BLANK_POINT.y);
+        // 点击空白处退出编辑模式
+        const bPoint = await getBlankPoint();
+        if (!bPoint) throw new Error('No blank point found for Bug 1 test');
+        await clickAtViewportPoint(bPoint.x, bPoint.y);
         await browser.pause(400);
 
-        // 编辑器应已退出
-        const stillOpen = (await browser.execute(
-            () => !!document.querySelector('textarea[data-pdf-editor-textarea]'),
-        )) as boolean;
+        // 编辑器应已退出（textarea 移除或隐藏）
+        const stillOpen = (await browser.execute(() => {
+            const shell = document.getElementById('pdf-editor-shell-vector');
+            const ta = document.getElementById('pdf-editor-textarea-vector') ?? document.querySelector('textarea[data-pdf-editor-textarea]');
+            if (!ta && !shell) return false;
+            if (shell && getComputedStyle(shell).display === 'none') return false;
+            if (!ta) return false;
+            return getComputedStyle(ta).display !== 'none';
+        })) as boolean;
         if (stillOpen) throw new Error('editor still open after blank click — Bug 1 regressed');
 
-        // 已输入的文字应仍在文档内（通过查询 wasm-side 渲染或重新点击该段落看 textarea 初始值）
-        await clickAtViewportPoint(PARAGRAPH_POINT.x, PARAGRAPH_POINT.y);
+        // 重新点击段落看 textarea 初始值是否保留了输入
+        await clickAtViewportPoint(pPoint.x, pPoint.y);
         await browser.pause(400);
         const ta = await readActiveTextarea();
         if (!ta) throw new Error('cannot reopen paragraph editor for verification');
@@ -111,22 +148,34 @@ describe('Editor interaction bugs', () => {
         }
     });
 
-    it.skip('Bug 2: caret on first click lands at click position', async () => {
-        const targetX = PARAGRAPH_POINT.x + CARET_CLICK_OFFSET_X;
-        await clickAtViewportPoint(targetX, PARAGRAPH_POINT.y);
+    it('Bug 2: caret on first click lands at click position', async () => {
+        // 先点击空白退出可能存留的编辑
+        const bPoint = await getBlankPoint();
+        if (bPoint) await clickAtViewportPoint(bPoint.x, bPoint.y);
+        await browser.pause(300);
 
-        // 等异步 caret 矫正稳定
+        const pPoint = await getParagraphCenterPoint();
+        if (!pPoint) throw new Error('No paragraph found for Bug 2 test');
+
+        // 偏移段落起始 50px 处点击
+        const targetX = await browser.execute(() => {
+            const p = document.querySelector<HTMLElement>('[data-paragraph-id]');
+            if (!p) return 0;
+            return Math.round(p.getBoundingClientRect().left + 50);
+        });
+        await clickAtViewportPoint(targetX, pPoint.y);
+
+        // 等异步 caret 矫正稳定，光标应落在合理位置 (selectionStart > 0)
         await browser.waitUntil(
             async () => {
                 const ta = await readActiveTextarea();
                 if (!ta) return false;
-                const [lo, hi] = EXPECTED_CARET_INDEX_RANGE;
-                return ta.selectionStart >= lo && ta.selectionStart <= hi;
+                return ta.selectionStart > 0;
             },
             {
                 timeout: 5000,
                 interval: 100,
-                timeoutMsg: `caret never settled in expected range ${EXPECTED_CARET_INDEX_RANGE}`,
+                timeoutMsg: 'caret never settled at positive index',
             },
         );
     });

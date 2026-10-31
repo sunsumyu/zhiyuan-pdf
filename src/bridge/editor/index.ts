@@ -8,7 +8,7 @@ import type {
     EditorResponse,
 } from './types';
 import * as api from './api';
-import {
+import { EDITOR_SHELL_ID, 
     ensureEditorHostView,
     hideEditorShell as hideEditorShellView,
     hideInteractionTargets,
@@ -21,7 +21,7 @@ import {
     type EditorHostNodes,
     type HostReferenceBox,
     type ParagraphInteractionTarget,
-} from './editor_host_view';
+ } from './editor_host_view';
 import { syncEditorFormatButtons } from '../viewer/pdf_viewer_dom';
 
 const EDITOR_TEXTAREA_ID = 'pdf-editor-textarea-vector';
@@ -264,18 +264,15 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             onTargetPointerDown: (target, event) => {
                 void openEditor(target, event);
             },
-            onRootPointerDown: (event) => {
-                // New API flow: begin → hitTest → openBlock / discard
-                const beginResult = api.begin();
-                if (!beginResult?.ok) {
-                    // Already in editing state — just do hit test
-                }
-
+            onRootPointerDown: async (event) => {
                 const nodes = ensureNodes();
                 if (!nodes) return;
 
                 event.preventDefault();
                 event.stopPropagation();
+
+                const snapshot = readLegacySnapshot();
+                const isCurrentlyActive = !!snapshot?.activeTarget || api.isActive();
 
                 // Hit test via new API
                 const referenceBox = readHostReferenceBox(nodes.root);
@@ -291,16 +288,25 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
                 });
 
                 if (!hitResult?.ok || !hitResult.data?.blockId) {
-                    // Hit miss → discard → Viewing
-                    api.discard();
-                    hideEditorShell();
+                    // Hit miss (blank area click): commit pending edits, close active editor, refresh targets
+                    if (isCurrentlyActive) {
+                        await commitEditor();
+                    }
                     syncTargets(getLastDisplayZoom());
                     return;
                 }
 
+                // Hit another block: commit previous active edit first
+                const nextBlockId = hitResult.data.blockId;
+                if (isCurrentlyActive) {
+                    await commitEditor();
+                }
+
+                api.begin();
+
                 // Open the block via new API
                 const openResult = api.openBlock({
-                    blockId: hitResult.data.blockId,
+                    blockId: nextBlockId,
                     clientX: event.clientX,
                     clientY: event.clientY,
                     referenceLeft: referenceBox.left,
@@ -314,17 +320,15 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
                 });
 
                 if (!openResult?.ok || !openResult.data) {
-                    api.discard();
-                    hideEditorShell();
+                    closeEditor(true);
                     return;
                 }
 
                 // Read legacy snapshot for positioning (legacy snapshot has DOM coords)
-                const snapshot = readLegacySnapshot();
-                const activeTarget = snapshot?.activeTarget;
+                const nextSnapshot = readLegacySnapshot();
+                const activeTarget = nextSnapshot?.activeTarget;
                 if (!activeTarget) {
-                    api.discard();
-                    hideEditorShell();
+                    closeEditor(true);
                     return;
                 }
 
@@ -462,7 +466,15 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             return;
         }
 
-        const draftText = snapshot?.draftText;
+        // Ensure any unsynced text in textarea is synced to Rust session
+        if (nodes.textarea.value !== snapshot?.draftText) {
+            api.syncInput({
+                text: nodes.textarea.value,
+                caretIndex: readTextareaCaret(nodes.textarea),
+            });
+        }
+
+        const draftText = nodes.textarea.value ?? snapshot?.draftText;
         if (draftText == null) return;
 
         const caretIndex = Math.max(
@@ -470,8 +482,10 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             lastRustCaretIndex ?? snapshot?.caretIndex ?? readTextareaCaret(nodes.textarea),
         );
 
-        // Use new API commit
-        const result = api.commit({ draftText, caretIndex });
+        // Commit active block edits
+        api.commit({ draftText, caretIndex });
+        // Maintain text edit mode enabled so interaction targets remain active
+        api.setEditMode(true);
         hideEditorShell();
         syncTargets(getLastDisplayZoom());
         syncFormatButtons();
@@ -703,9 +717,40 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
 
     // ── Public API ──────────────────────────────────────────────
 
+    
+    function handleOutsidePointerDown(event: PointerEvent | MouseEvent): void {
+        const snapshot = readLegacySnapshot();
+        const isCurrentlyActive = !!snapshot?.activeTarget || api.isActive();
+        if (!isCurrentlyActive) return;
+
+        const target = event.target as HTMLElement | null;
+        if (!target) return;
+
+        if (target.closest(`#${EDITOR_SHELL_ID}`) || target.closest('#format-toolbar') || target.closest('.tool-btn')) {
+            return;
+        }
+
+        const nodes = ensureNodes();
+        if (nodes && target.closest(`#${nodes.root.id}`)) {
+            return;
+        }
+
+        void commitEditor().then(() => {
+            closeEditor(true);
+            syncTargets(getLastDisplayZoom());
+        });
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('pointerdown', handleOutsidePointerDown, { capture: true });
+    }
+
     return {
         syncTargets,
         clear: () => {
+            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+                window.removeEventListener('pointerdown', handleOutsidePointerDown, { capture: true });
+            }
             const nodes = ensureNodes();
             if (!nodes) return;
             hideInteractionTargets(nodes);

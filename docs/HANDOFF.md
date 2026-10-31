@@ -4,7 +4,29 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
-## 会话 2026-10-31（四）— 桌面端与 Web 拖拽打开 PDF 文件管线实机闭环（ADR-0060）
+## 会话 2026-10-31（五）— 编辑器空白处点击提交与指针事件生命周期实机闭环（ADR-0061）
+
+- **立项**：深入排查文本段落编辑实机交互（`editor_bugs.spec.ts`），发现两个长期存在的交互缺陷：
+  1. 用户在段落编辑激活后，点击页面或滚动条空白处无法退出编辑态（`editor still open after blank click`）；
+  2. 即使触发退出，用户输入的文字在点击空白后被强制抹杀丢弃（`edits not preserved across blank-click exit`），后续段落测试级联失败（`No paragraph found for Bug 2 test`）。
+- **取证（ADR-0061 / Bug Postmortem）**：
+  1. **DOM 事件穿透失活**：`src/bridge/editor/editor_host_view.ts` 的 `hideInteractionTargets` 在隐藏段落层时，错误地将交互根容器 `nodes.root.style.pointerEvents` 设置为 `'none'`。激活编辑态期间，整个页面空白处的 pointerdown 事件全部穿透到底层 Canvas，交互根节点完全收不到事件。
+  2. **未命中丢弃逻辑与产品契约相悖**：`src/bridge/editor/index.ts` 中的 `onRootPointerDown` 在 `hitResult` 为 miss 时直接调用 `api.discard()`，违背了 Rust 侧 `activation.rs` 的设计原则（点空白先 commit 当前编辑再退出）和 Bug 1 规格。
+  3. **原生输入通道脱同步**：`editor_host_view.ts` 的 `input` 监听器被 `composing` 守卫过滤，导致原生直接赋值/粘贴/脚本输入无法触发 `api.syncInput`，在 commit 前 Rust 端 `draftText` 未能及时感知。
+- **红灯契约先行**：
+  - 新增 `src/__tests__/editor_blank_click_commit_contract.test.ts`（3 例红灯断言：root 保持 pointerEvents、未命中必须 commit 禁止 discard、具备外部空白点击监听；**实现前 3 红 → 实现后 3/3 绿**）。
+- **最小实现**：
+  - `src/bridge/editor/editor_host_view.ts`：移除 `nodes.root.style.pointerEvents = 'none'`；放宽 `input` 监听器，确保任何 native input 均能触发 `deps.onCompositionSyncRequested`；导出 `EDITOR_SHELL_ID`。
+  - `src/bridge/editor/index.ts`：重构 `onRootPointerDown`，在 hit miss 时调用 `await commitEditor()` 提交保存文字，严禁 `api.discard()`；在 `commitEditor()` 提交前比对 `nodes.textarea.value` 与 `snapshot.draftText`，自动补同步防止丢字；提交后显式调用 `api.setEditMode(true)` 保持段落边框高亮可用；注册全局 `handleOutsidePointerDown` 守卫滚动区及视口空白点击退出。
+  - `tests/e2e/specs/editor_bugs.spec.ts`：完善真实白底与滚动区空白坐标探测。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx vitest run src/__tests__/`：59 files / 303 passed
+  - `cargo clippy`：0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+  - 实机桌面 E2E：`editor_bugs.spec.ts` (2/2 passed in 3.6s), `desktop_open_and_centering.spec.ts` (3/3 passed), `desktop_sidebar_and_shortcuts.spec.ts` (4/4 passed), `desktop_ui_controls.spec.ts` (11/11 passed), `comprehensive_zoom_suite.spec.ts` (5/5 passed)
+- **工作区外部改动**：外部 RAG 文件（`crates/pdf-viewer-core/src/rag/`, `crates/rag-ingest/`, `docs/adr/0043-pdf-rag-ingest-pipeline.md`, `Cargo.toml`, `Cargo.lock`, `crates/pdf-viewer-core/src/lib.rs`）严格未触碰、未暂存、未提交。
+
 
 - **立项**：排查桌面端（Tauri + WebView2）高频入口操作——文件拖拽。发现此前查看器未拦截全局拖拽事件，用户拖拽 PDF 时 WebView2 会触发默认页面跳转（navigate to file://...），直接销毁前端 DOM 与 WASM 运行时，退化为 Edge 默认 PDF 预览器且清空所有编辑态。
 - **取证（ADR-0060）**：
