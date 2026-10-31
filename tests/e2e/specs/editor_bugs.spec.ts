@@ -232,4 +232,60 @@ describe('Editor interaction bugs', () => {
             { timeout: 5000, interval: 100, timeoutMsg: 'In-block undo failed to revert text or prematurely closed editor' },
         );
     });
+
+    it('Bug 4: clicking format toolbar button does NOT close active editor and toggles formatting', async () => {
+        // 1. Ensure active editor exists
+        let ta = await readActiveTextarea();
+        if (!ta) {
+            const pPoint = await getParagraphCenterPoint();
+            if (pPoint) await clickAtViewportPoint(pPoint.x, pPoint.y);
+            await browser.waitUntil(async () => !!(await readActiveTextarea()), { timeout: 3000 });
+            ta = await readActiveTextarea();
+        }
+        if (!ta) throw new Error('Active editor textarea not found');
+
+        // 2. Insert some draft changes so hasSessionChanges is true
+        await browser.execute((insertStr: string) => {
+            const textarea = (document.getElementById('pdf-editor-textarea-vector') as HTMLTextAreaElement | null)
+                ?? (document.querySelector('textarea:focus') as HTMLTextAreaElement | null);
+            if (!textarea) return;
+            textarea.value = textarea.value + insertStr;
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+        }, ' [TEST_FORMAT]');
+
+        await browser.waitUntil(
+            async () => {
+                const current = await readActiveTextarea();
+                return current?.value.includes('[TEST_FORMAT]');
+            },
+            { timeout: 3000 },
+        );
+
+        // 3. Click the Bold button in #format-toolbar
+        await browser.execute(() => {
+            const boldBtn = document.getElementById('pdf-format-bold-btn');
+            if (boldBtn) {
+                boldBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+                boldBtn.click();
+            }
+        });
+
+        // 4. Verify editor shell remains open (display !== 'none') and format button toggled
+        await browser.waitUntil(
+            async () => {
+                const state = await browser.execute(() => {
+                    const shell = document.getElementById('pdf-editor-shell-vector');
+                    const boldBtn = document.getElementById('pdf-format-bold-btn');
+                    const isOpen = shell ? getComputedStyle(shell).display !== 'none' : false;
+                    const isBoldActive = boldBtn ? boldBtn.classList.contains('active') : false;
+                    return {
+                        isOpen,
+                        isBoldActive,
+                    };
+                });
+                return state.isOpen && state.isBoldActive;
+            },
+            { timeout: 5000, interval: 100, timeoutMsg: 'Clicking format button closed active editor or failed to toggle bold' },
+        );
+    });
 });

@@ -4,6 +4,30 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-10-31（九）— 段落编辑态工具栏失焦误杀与格式化即时重绘闭环
+
+- **立项**：深入排查段落文本编辑与格式化工具栏（`#format-toolbar`）交互，根治在编辑态下点击加粗/斜体/颜色等按钮导致 textarea 失焦并误触发早提交关闭编辑器，以及格式化操作缺少底层即时重绘与焦点维持的交互缺陷。
+- **取证（Postmortem: 2026-10-31-editor-format-toolbar-blur-and-render）**：
+  1. **工具栏失焦误触发早提交**：`src/bridge/editor/editor_host_view.ts` 中 textarea 的 `blur` 事件监听在微任务中仅检查 `document.activeElement === textarea`；当用户点击 `#format-toolbar` 中的加粗按钮或颜色输入框时，textarea 失去焦点，微任务误判焦点已离开编辑器，触发 `onBlurCommitRequested()` 强行调用 `commitEditor()`，将用户正在输入的草稿提前提交并关闭编辑框。
+  2. **格式化重绘帧未消费与底层页面未同步**：`src/bridge/editor/index.ts` 中的 `applyFormatAction` 未调用 `renderActiveEditor`，且当 WASM 返回 `render: true` 时未通过 `deps.renderCurrentPage('editorVisibility')` 刷新底层页面遮罩，且未对 textarea 焦点与光标选区提供恢复保护。
+- **红灯契约先行**：
+  - 新增 `src/__tests__/editor_format_blur_and_render_contract.test.ts`：
+    - CONTRACT 1：验证处于段落编辑态时，点击 `#format-toolbar` 按钮引发失焦绝不调用 `commitEditor`，编辑器必须保持打开激活（实现前红：`expected "commit" not to be called, but actually called 1 times` → 实现后绿）。
+    - CONTRACT 2：验证 `applyFormatAction` 在 WASM 产生重绘需求时，必须调用 `renderCurrentPage('editorVisibility')` 消费并更新底层页面（实现前红：`expected "spy" to be called with "editorVisibility"` → 实现后绿）。
+- **最小实现**：
+  - `src/bridge/editor/editor_host_view.ts`：在 textarea `blur` 监听的微任务中，增加对 `active.closest('#format-toolbar')`、`active.closest('.tool-btn')` 与 `active.closest('#pdf-editor-shell-vector')` 的判断，命中时直接跳过早提交。
+  - `src/bridge/editor/index.ts`：在 `onBlurCommitRequested` 入口处同步补充工具栏防护；改造 `applyFormatAction`，显式调用 `renderActiveEditor(getLastDisplayZoom())`，并在 `result?.render` 为 true 时调用 `deps.renderCurrentPage('editorVisibility')`，在 finally 中安全恢复 textarea 的 focus 和选区。
+  - `src/main.ts`：对 `#format-toolbar` 增加 `mousedown` 事件监听，对非 input 类型的按钮调用 `e.preventDefault()` 阻止浏览器抢占光标与选区。
+  - `tests/e2e/specs/editor_bugs.spec.ts`：新增 Bug 4 实机 WebView2 测试，验证在段落中打字修改后点击加粗按钮，编辑器壳层依然打开（`display !== 'none'`），且加粗按钮激活态正常翻转。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：31 passed
+  - `npx vitest run src/__tests__/`：62 files / 312 passed (100%)
+  - `cargo clippy`：native core + wasm32-unknown-unknown 双目标 0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+  - 实机桌面 E2E：`editor_bugs.spec.ts` (4/4 passed，含 Bug 1, 2, 3, 4)
+- **工作区外部改动**：外部保留文件（`crates/pdf-viewer-core/src/rag/`, `crates/rag-ingest/`, `docs/adr/0043-pdf-rag-ingest-pipeline.md`, `Cargo.toml`, `Cargo.lock`, `crates/pdf-viewer-core/src/lib.rs`）严格未触碰、未暂存、未提交。
+
 ## 会话 2026-10-31（八）— 段落编辑内撤销重做分层权威与防误杀闭环
 
 - **立项**：深入排查文本段落编辑状态下的交互历史与撤销行为，根治在编辑态下按 Ctrl+Z 导致正在编辑的草稿被强制早提交为只读补丁、无法撤销段落内输入并误退外部历史的严重缺陷。

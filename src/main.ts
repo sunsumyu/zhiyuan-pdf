@@ -232,6 +232,14 @@ async function init() {
     });
 
     // Formatting
+    const formatToolbar = document.getElementById('format-toolbar');
+    formatToolbar?.addEventListener('mousedown', (e) => {
+        const target = e.target as HTMLElement | null;
+        if (target && target.tagName.toLowerCase() !== 'input') {
+            e.preventDefault();
+        }
+    });
+
     document.getElementById('pdf-format-bold-btn')?.addEventListener('click', () => api()?.toggleBold());
     document.getElementById('pdf-format-italic-btn')?.addEventListener('click', () => api()?.toggleItalic());
     document.getElementById('pdf-format-underline-btn')?.addEventListener('click', () => api()?.toggleUnderline());

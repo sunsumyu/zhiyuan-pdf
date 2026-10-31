@@ -220,6 +220,15 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             },
             onBlurCommitRequested: () => {
                 if (!api.hasSessionChanges()) return;
+                const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+                if (
+                    active &&
+                    (active.closest(`#${EDITOR_SHELL_ID}`) ||
+                        active.closest('#format-toolbar') ||
+                        active.closest('.tool-btn'))
+                ) {
+                    return;
+                }
                 void commitEditor();
             },
             onShellPointerDown: (event, shell, textarea) => {
@@ -762,9 +771,34 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
         commitActiveEditor: commitEditor,
         saveEdits,
         applyFormatAction: async (action: EditorFormatAction) => {
-            api.applyFormat(action);
+            const result = api.applyFormat(action);
             syncTargets(getLastDisplayZoom());
+            renderActiveEditor(getLastDisplayZoom());
             syncFormatButtons();
+            if (result?.render) {
+                suppressBlurCommitForRender = true;
+                const nodes = ensureNodes();
+                const ta = nodes?.textarea;
+                const savedStart = ta?.selectionStart ?? null;
+                const savedEnd = ta?.selectionEnd ?? null;
+                void deps.renderCurrentPage('editorVisibility').finally(() => {
+                    try {
+                        if (ta) {
+                            withSuppressedNativeInput(() => {
+                                if (document.activeElement !== ta) {
+                                    ta.focus({ preventScroll: true });
+                                }
+                                if (savedStart !== null && savedEnd !== null) {
+                                    ta.selectionStart = savedStart;
+                                    ta.selectionEnd = savedEnd;
+                                }
+                            });
+                        }
+                    } finally {
+                        suppressBlurCommitForRender = false;
+                    }
+                });
+            }
         },
         openRegionEditor: async (pageIndex, regionId, kind, originalText) => {
             const nodes = ensureNodes();

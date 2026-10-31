@@ -509,6 +509,15 @@ function bindTextareaEvents(textarea: HTMLTextAreaElement, deps: EditorHostViewD
         // .value/.setSelectionRange updates while focus is restored synchronously.
         queueMicrotask(() => {
             if (document.activeElement === textarea) return;
+            const active = document.activeElement as HTMLElement | null;
+            if (
+                active &&
+                (active.closest(`#${EDITOR_SHELL_ID}`) ||
+                    active.closest('#format-toolbar') ||
+                    active.closest('.tool-btn'))
+            ) {
+                return;
+            }
             deps.onBlurCommitRequested();
         });
     });
