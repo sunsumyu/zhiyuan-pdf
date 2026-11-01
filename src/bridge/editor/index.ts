@@ -8,14 +8,13 @@ import type {
     EditorResponse,
 } from './types';
 import * as api from './api';
-import { EDITOR_SHELL_ID, 
+import { EDITOR_SHELL_ID,
     ensureEditorHostView,
     hideEditorShell as hideEditorShellView,
     hideInteractionTargets,
     positionEditorShell,
     readHostReferenceBox,
     renderInteractionTargets,
-    snapshotHostOverlays,
     suspendHostOverlays,
     type ActiveEditorTarget,
     type EditorHostNodes,
@@ -135,6 +134,60 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
         return cachedDisplayZoom > 0 ? cachedDisplayZoom : 1.0;
     }
 
+    // ── Command-forwarding choreography (written once — review §B1) ──
+
+    function applyCommandWithCaretSync(
+        command: string,
+        insertedText: string | null,
+        textarea: HTMLTextAreaElement,
+    ) {
+        // Sync host caret to Rust before applying the command — the textarea
+        // allows native click-to-position which Rust doesn't observe, leaving
+        // Rust's internal caret stale (fix 6281199).
+        const hostCaret = readTextareaCaret(textarea);
+        api.syncInput({ text: textarea.value, caretIndex: Math.max(0, hostCaret) });
+        const result = api.applyCommand({ command, insertedText })?.data;
+        if (result && Number.isFinite(result.caretIndex) && result.caretIndex >= 0) {
+            rememberRustCaret(result.caretIndex);
+            withSuppressedNativeInput(() => {
+                if (result.draftText != null) textarea.value = result.draftText;
+                writeTextareaCaret(textarea, result.caretIndex);
+            });
+        }
+        renderActiveEditor(getLastDisplayZoom());
+        return result;
+    }
+
+    function renderCurrentPagePreservingEditorFocus(
+        textarea?: HTMLTextAreaElement | null,
+    ): void {
+        // A programmatic page-canvas re-render can transiently shift DOM/layout
+        // and pull focus off the editor textarea, firing a spurious blur that
+        // would commit-and-close the editor. Suppress blur-commit for the
+        // duration and refocus with the saved selection afterward.
+        suppressBlurCommitForRender = true;
+        const ta = textarea ?? ensureNodes()?.textarea ?? null;
+        const savedStart = ta?.selectionStart ?? null;
+        const savedEnd = ta?.selectionEnd ?? null;
+        void deps.renderCurrentPage('editorVisibility').finally(() => {
+            try {
+                if (ta) {
+                    withSuppressedNativeInput(() => {
+                        if (document.activeElement !== ta) {
+                            ta.focus({ preventScroll: true });
+                        }
+                        if (savedStart !== null && savedEnd !== null) {
+                            ta.selectionStart = savedStart;
+                            ta.selectionEnd = savedEnd;
+                        }
+                    });
+                }
+            } finally {
+                suppressBlurCommitForRender = false;
+            }
+        });
+    }
+
     // ── DOM node creation (delegates to editor_host_view.ts) ────
 
     function ensureNodes(): EditorHostNodes | null {
@@ -148,61 +201,14 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
                 });
             },
             onNavigationRequested: (command, textarea) => {
-                // Sync host caret to Rust before navigation — user may have clicked
-                // inside the textarea to reposition cursor without Rust knowing.
-                const hostCaret = readTextareaCaret(textarea);
-                api.syncInput({ text: textarea.value, caretIndex: Math.max(0, hostCaret) });
-                const result = api.applyCommand({ command, insertedText: null })?.data;
-                if (result && Number.isFinite(result.caretIndex) && result.caretIndex >= 0) {
-                    rememberRustCaret(result.caretIndex);
-                    withSuppressedNativeInput(() => {
-                        if (result.draftText != null) textarea.value = result.draftText;
-                        writeTextareaCaret(textarea, result.caretIndex);
-                    });
-                }
-                renderActiveEditor(getLastDisplayZoom());
+                applyCommandWithCaretSync(command, null, textarea);
             },
             onBeforeInputRequested: (command, text, textarea) => {
-                // Sync host caret to Rust before applying command. This is critical
-                // because the textarea allows native click-to-position which Rust
-                // doesn't observe, leaving Rust's internal caret stale.
-                const hostCaret = readTextareaCaret(textarea);
-                api.syncInput({ text: textarea.value, caretIndex: Math.max(0, hostCaret) });
-                const result = api.applyCommand({ command, insertedText: text })?.data;
-                if (result && Number.isFinite(result.caretIndex) && result.caretIndex >= 0) {
-                    rememberRustCaret(result.caretIndex);
-                    withSuppressedNativeInput(() => {
-                        if (result.draftText != null) textarea.value = result.draftText;
-                        writeTextareaCaret(textarea, result.caretIndex);
-                    });
-                }
-                renderActiveEditor(getLastDisplayZoom());
+                const result = applyCommandWithCaretSync(command, text, textarea);
                 if (result?.changed) {
                     // Page canvas re-render can transiently shift DOM/layout
-                    // and pull focus off the textarea. Suppress blur-commit
-                    // for the duration and refocus afterward so the user can
-                    // keep typing without the editor closing each keystroke.
-                    suppressBlurCommitForRender = true;
-                    const savedStart = textarea.selectionStart;
-                    const savedEnd = textarea.selectionEnd;
-                    void deps.renderCurrentPage('editorVisibility').finally(() => {
-                        try {
-                            const ta = textarea;
-                            if (ta) {
-                                withSuppressedNativeInput(() => {
-                                    if (document.activeElement !== ta) {
-                                        ta.focus({ preventScroll: true });
-                                    }
-                                    if (savedStart !== null && savedEnd !== null) {
-                                        ta.selectionStart = savedStart;
-                                        ta.selectionEnd = savedEnd;
-                                    }
-                                });
-                            }
-                        } finally {
-                            suppressBlurCommitForRender = false;
-                        }
-                    });
+                    // and pull focus off the textarea — handled centrally.
+                    renderCurrentPagePreservingEditorFocus(textarea);
                 }
             },
             onCompositionSyncRequested: (textarea) => {
@@ -776,28 +782,7 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             renderActiveEditor(getLastDisplayZoom());
             syncFormatButtons();
             if (result?.render) {
-                suppressBlurCommitForRender = true;
-                const nodes = ensureNodes();
-                const ta = nodes?.textarea;
-                const savedStart = ta?.selectionStart ?? null;
-                const savedEnd = ta?.selectionEnd ?? null;
-                void deps.renderCurrentPage('editorVisibility').finally(() => {
-                    try {
-                        if (ta) {
-                            withSuppressedNativeInput(() => {
-                                if (document.activeElement !== ta) {
-                                    ta.focus({ preventScroll: true });
-                                }
-                                if (savedStart !== null && savedEnd !== null) {
-                                    ta.selectionStart = savedStart;
-                                    ta.selectionEnd = savedEnd;
-                                }
-                            });
-                        }
-                    } finally {
-                        suppressBlurCommitForRender = false;
-                    }
-                });
+                renderCurrentPagePreservingEditorFocus();
             }
         },
         openRegionEditor: async (pageIndex, regionId, kind, originalText) => {

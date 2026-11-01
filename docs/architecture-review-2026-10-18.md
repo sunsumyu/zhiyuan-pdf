@@ -88,6 +88,36 @@
   临时探针，违反 §〇.5 热路径洁净）→ 已按死门禁优先级**独立成环清退**
   （2 例哨兵 `editor_input_path_clean.test.ts`，红→绿），B1 结构项仍留候。
 
+---
+
+## 2026-11-01 再审计（ADR-0059~0061 之后的删除测试复扫）
+
+方法同 2026-10-18 首轮：对三层当前树重扫删除测试 + Fowler 坏味道。
+此前遗留项现状：B1 **887 行**（仍在加剧）；B2 `isNewDocument` 判定不变（保留）；
+B3 判定不变（观察）；D scheduler.rs/workflow.rs 仍 62/77 行待改名（低收益）。
+新建控制器（find / annotation / sidebar）导出面收敛良好（单一类型 + 工厂），
+page_turn.rs（813 行）为内聚纯状态机（小函数群，非发散），判定不立项。
+
+### 新发现
+
+| # | 坏味道 | 位置 | 裁决 |
+|---|---|---|---|
+| N1 | Duplicated Code ×2 | `editor/index.ts` "caret-sync → applyCommand → 回写 → render" 编排在 `onNavigationRequested` / `onBeforeInputRequested` 逐字同段 | 本轮提取 |
+| N2 | Duplicated Code ×2 | "抑制 blur-commit + 焦点/选区恢复" 编排在 `onBeforeInputRequested` 尾部与 `applyFormatAction` 逐字同段（ADR-0057 复制粘贴所致） | 本轮提取 |
+| N3 | 死探针 | `editor_host_view.ts` `snapshotHostOverlays` 零调用方（2026-05-06 起）+ 死 import | 本轮清退 |
+
+### 已兑现（2026-11-01，ADR-0062 — B1 第一刀）
+
+- N1+N2 → 闭包内私有 helper `applyCommandWithCaretSync` /
+  `renderCurrentPagePreservingEditorFocus`（组合根身份保留）；N3 清退。
+- 哨兵 `editor_host_choreography_dedup.test.ts`（5 例，红→绿），含
+  "syncInput 先于 applyCommand"顺序契约（6281199 修复实质）。
+- **门禁**：vitest 320 / tsc 0 / TS 构建 0 / E2E editor_bugs 5/5 +
+  desktop_ui_controls 12/12。index.ts 887 → 872 行。
+- **B1 剩余**：`ensureNodes` 13 回调工厂（~230 行）、`syncFormatButtons`
+  ~100 行、`syncTargets`/`handleOutsidePointerDown` 与抑制状态机的缠绕
+  ——仍需独立行为契约 + 专项会话整体提取。
+
 ### B2. `TS pdf_runtime.ts` `createPdfViewerRuntime` ~597 行 — 组合根（判定不拆）
 - **证据**：`isNewDocument` 单标志（`let` 在 85，用在 339/627/637）是全文件唯一的
   模块级可变状态；其余是大量 `createXxx({…})` 晚绑定互引。与 `createTileLayer`

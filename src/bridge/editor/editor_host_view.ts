@@ -321,15 +321,6 @@ function showInteractionTargets(nodes: EditorHostNodes): void {
     nodes.root.style.pointerEvents = 'auto';
 }
 
-export function snapshotHostOverlays(nodes: EditorHostNodes): Array<Record<string, unknown>> {
-    return nodes.overlays.map((overlay) => ({
-        id: overlay.id,
-        display: overlay.style.display || '(empty)',
-        childCount: overlay.childElementCount,
-        hiddenForEditor: overlay.dataset.editorHidden === '1',
-    }));
-}
-
 export function suspendHostOverlays(nodes: EditorHostNodes): void {
     for (const overlay of nodes.overlays) {
         if (overlay.dataset.editorHidden === '1') {

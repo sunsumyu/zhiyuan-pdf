@@ -4,6 +4,37 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-01 — 编辑宿主编排去重 + 死探针清退（ADR-0062，B1 第一刀）
+
+- **立项**：用户「继续分析」——对 ADR-0059~0061 之后的当前树做删除测试复扫
+  （方法同 2026-10-18 首轮，落 `architecture-review-2026-10-18.md`
+  §2026-11-01 再审计）。遗留项现状：B1 887 行（加剧）、B2/B3 判定不变、
+  D 待改名；新建控制器导出面收敛良好；page_turn.rs（813 行）内聚判定不立项。
+  复扫在 B1 的命令转发簇内发现 N1/N2 重复编排 + N3 死探针 → 定为本轮
+  （即审计 B1 建议提取的**第一刀**，低风险纯 Extract Function）。
+- **取证**：N1 "caret-sync→applyCommand→回写→render" 在
+  `onNavigationRequested`/`onBeforeInputRequested` 逐字同段（唯一差异
+  `insertedText`）；N2 "抑制 blur-commit+焦点/选区恢复" 在
+  `onBeforeInputRequested` 尾部与 `applyFormatAction` 逐字同段（ADR-0057
+  复制粘贴所致）；N3 `snapshotHostOverlays` 零调用方（2026-05-06 起）+ 死
+  import。textarea 为按 ID 解析的 DOM 单例——两引用路径同节点，提取逐值等价。
+- **红灯契约先行**：`src/__tests__/editor_host_choreography_dedup.test.ts`
+  5 例（api.applyCommand 恰 1 处 / suppressBlurCommitForRender=true 恰 1 处 /
+  renderCurrentPage('editorVisibility') 恰 1 处 / 两 helper 存在且各 ≥2 调用点 /
+  **syncInput 先于 applyCommand 顺序保留** + snapshotHostOverlays 零残留）。
+  **实现前 5 红 → 实现后 5/5 绿**。
+- **最小实现**：闭包内私有 `applyCommandWithCaretSync` +
+  `renderCurrentPagePreservingEditorFocus(textarea?)`；3 调用点改委托；删
+  `snapshotHostOverlays` 定义 + 死 import。组合根身份保留（不整体拆）。
+- **门禁**：vitest **320**（既有 editor_blank_click / editor_format_blur_and_render /
+  editor_in_block_undo 契约即本轮行为守护者，全绿）/ tsc 0 / TS 构建 0 /
+  **E2E editor_bugs 5/5 + desktop_ui_controls 12/12**（§六 TS 变更先
+  `e2e:build`）。纯 TS，未动 Rust/wasm。index.ts 887 → 872 行。
+- **工作区外部改动**：rag-ingest 在制品仍未触碰、未提交。
+- **下一循环候选**：B1 剩余（`ensureNodes` 13 回调工厂 ~230 行 /
+  `syncFormatButtons` ~100 行 / 抑制状态机缠绕——需独立行为契约 + 专项会话）、
+  D scheduler/workflow 改名。
+
 ## 会话 2026-10-31（十）— 高亮模式与工具模式互斥修复
 
 - **缺陷**：Select/Hand/Draw 从外部清掉高亮按钮的 `active` 样式，但控制器的 `enabled` 仍为 true，目标层继续拦截点击（误加高亮），再点 Highlight 时状态反转；开启 Add Text 也不会关闭高亮。详见 Postmortem `2026-10-31-tool-mode-highlight-exclusion`。
