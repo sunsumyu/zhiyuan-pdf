@@ -101,29 +101,45 @@ export function syncZoomSelect(zoomState: PdfZoomSnapshot): void {
     select.title = `${Math.round(zoomState.targetZoom * 100)}%`;
 }
 
-export function syncTextEditButton(active: boolean): void {
-    const btn = document.getElementById('pdf-add-text-btn') as HTMLElement | null;
-    if (btn) {
-        setToolbarButtonActive(btn, active);
-    }
+export type InteractionToolMode = 'select' | 'hand' | 'text-edit' | 'draw' | 'highlight';
+
+export function syncInteractionToolModeButtons(activeMode: InteractionToolMode): void {
     const selectBtn = document.getElementById('pdf-select-mode-btn') as HTMLElement | null;
     const handBtn = document.getElementById('pdf-hand-mode-btn') as HTMLElement | null;
+    const addTextBtn = document.getElementById('pdf-add-text-btn') as HTMLElement | null;
+    const drawBtn = document.getElementById('pdf-draw-btn') as HTMLElement | null;
     const highlightBtn = document.getElementById('pdf-highlight-btn') as HTMLElement | null;
-    if (active) {
-        if (selectBtn) setToolbarButtonActive(selectBtn, false);
-        if (handBtn) setToolbarButtonActive(handBtn, false);
-    } else {
-        const otherModeActive =
-            Boolean(handBtn?.classList.contains('active')) ||
-            Boolean(highlightBtn?.classList.contains('active'));
-        if (selectBtn && !otherModeActive) {
-            setToolbarButtonActive(selectBtn, true);
-        }
-    }
+
+    if (selectBtn) setToolbarButtonActive(selectBtn, activeMode === 'select');
+    if (handBtn) setToolbarButtonActive(handBtn, activeMode === 'hand');
+    if (addTextBtn) setToolbarButtonActive(addTextBtn, activeMode === 'text-edit');
+    if (drawBtn) setToolbarButtonActive(drawBtn, activeMode === 'draw');
+    if (highlightBtn) setToolbarButtonActive(highlightBtn, activeMode === 'highlight');
+
     const formatToolbar = document.getElementById('format-toolbar') as HTMLElement | null;
     if (formatToolbar) {
-        formatToolbar.style.opacity = active ? '1' : '0.5';
-        formatToolbar.style.pointerEvents = active ? 'auto' : 'none';
+        const isEditing = activeMode === 'text-edit';
+        formatToolbar.style.opacity = isEditing ? '1' : '0.5';
+        formatToolbar.style.pointerEvents = isEditing ? 'auto' : 'none';
+    }
+}
+
+export function syncTextEditButton(active: boolean): void {
+    if (active) {
+        syncInteractionToolModeButtons('text-edit');
+    } else {
+        const handBtn = document.getElementById('pdf-hand-mode-btn') as HTMLElement | null;
+        const highlightBtn = document.getElementById('pdf-highlight-btn') as HTMLElement | null;
+        const drawBtn = document.getElementById('pdf-draw-btn') as HTMLElement | null;
+        if (handBtn?.classList.contains('active')) {
+            syncInteractionToolModeButtons('hand');
+        } else if (highlightBtn?.classList.contains('active')) {
+            syncInteractionToolModeButtons('highlight');
+        } else if (drawBtn?.classList.contains('active')) {
+            syncInteractionToolModeButtons('draw');
+        } else {
+            syncInteractionToolModeButtons('select');
+        }
     }
 }
 

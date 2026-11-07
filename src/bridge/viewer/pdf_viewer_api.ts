@@ -6,6 +6,8 @@ import type { PdfEditSource } from '../document/document_edit_api';
 import type { EditorFormatAction } from '../editor/types';
 import type { PageTurnDecision } from './page_presentation_runtime';
 import type { PdfSidebarController, PdfSidebarTab } from './pdf_sidebar';
+import { syncInteractionToolModeButtons, type InteractionToolMode } from './pdf_viewer_dom';
+import { isHandToolActive, setHandToolActive } from './pdf_hand_tool';
 
 
 import type { WasmModule } from '../shared/wasm_loader';
@@ -71,6 +73,46 @@ export type PdfViewerApiDeps = {
 
 export class PdfViewerAPI {
     private deps: PdfViewerApiDeps;
+    private activeToolMode: InteractionToolMode = 'select';
+
+    getToolMode(): InteractionToolMode {
+        return this.activeToolMode;
+    }
+
+    async setToolMode(mode: InteractionToolMode): Promise<void> {
+        const prevMode = this.activeToolMode;
+        this.activeToolMode = mode;
+
+        // 1. Exit other modes to enforce strict mutual exclusion
+        if (mode !== 'text-edit' && (prevMode === 'text-edit' || this.deps.editorHost.isTextEditEnabled())) {
+            await this.deps.editorHost.commitActiveEditor();
+            this.deps.editorHost.setTextEditEnabled(false);
+            if (this.deps.readPath()) {
+                this.deps.editorHost.syncTargets(this.deps.readTargetZoom());
+            }
+        }
+        if (mode !== 'hand') {
+            setHandToolActive(false);
+        }
+        if (mode !== 'highlight') {
+            await this.deps.annotationController.setEnabled?.(false);
+        }
+
+        // 2. Enter new mode
+        if (mode === 'text-edit') {
+            this.deps.editorHost.setTextEditEnabled(true);
+            if (this.deps.readPath()) {
+                this.deps.editorHost.syncTargets(this.deps.readTargetZoom());
+            }
+        } else if (mode === 'hand') {
+            setHandToolActive(true);
+        } else if (mode === 'highlight') {
+            await this.deps.annotationController.setEnabled?.(true);
+        }
+
+        // 3. Single-writer sync for toolbar DOM buttons
+        syncInteractionToolModeButtons(mode);
+    }
 
     constructor(deps: PdfViewerApiDeps) {
         this.deps = deps;
@@ -277,39 +319,41 @@ export class PdfViewerAPI {
     // === Text Edit Mode ===
 
     async toggleTextEditMode(): Promise<void> {
-        const nextEnabled = !this.deps.editorHost.isTextEditEnabled();
-        if (!nextEnabled) {
-            await this.deps.editorHost.commitActiveEditor();
+        if (this.activeToolMode === 'text-edit') {
+            await this.setToolMode('select');
         } else {
-            // Tool modes are mutually exclusive: text edit takes over the page.
-            await this.exitAnnotationMode();
-        }
-        this.deps.editorHost.setTextEditEnabled(nextEnabled);
-        this.deps.syncTextEditButton();
-        if (this.deps.readPath()) {
-            this.deps.editorHost.syncTargets(this.deps.readTargetZoom());
+            await this.setToolMode('text-edit');
         }
     }
 
     async exitTextEditMode(): Promise<void> {
-        if (!this.deps.editorHost.isTextEditEnabled()) return;
-        await this.deps.editorHost.commitActiveEditor();
-        this.deps.editorHost.setTextEditEnabled(false);
-        this.deps.syncTextEditButton();
-        if (this.deps.readPath()) {
-            this.deps.editorHost.syncTargets(this.deps.readTargetZoom());
+        if (this.activeToolMode === 'text-edit') {
+            await this.setToolMode('select');
+        } else {
+            this.deps.editorHost.setTextEditEnabled(false);
+            if (this.deps.readPath()) {
+                this.deps.editorHost.syncTargets(this.deps.readTargetZoom());
+            }
+            syncInteractionToolModeButtons(this.activeToolMode);
         }
     }
 
     // === Annotation ===
 
     async toggleAnnotation(): Promise<void> {
-        await this.exitTextEditMode();
-        return this.deps.annotationController.toggle();
+        if (this.activeToolMode === 'highlight') {
+            await this.setToolMode('select');
+        } else {
+            await this.setToolMode('highlight');
+        }
     }
 
     async exitAnnotationMode(): Promise<void> {
-        await this.deps.annotationController.setEnabled?.(false);
+        if (this.activeToolMode === 'highlight') {
+            await this.setToolMode('select');
+        } else {
+            await this.deps.annotationController.setEnabled?.(false);
+        }
     }
 
     // === Comment ===

@@ -84,6 +84,21 @@ export function createPdfAnnotationController(
         const nodes = getNodes();
         if (!nodes.toggle) return;
         setToolbarButtonActive(nodes.toggle, enabled);
+        const selectBtn = document.getElementById('pdf-select-mode-btn') as HTMLElement | null;
+        if (enabled) {
+            if (selectBtn) setToolbarButtonActive(selectBtn, false);
+        } else {
+            const addTextBtn = document.getElementById('pdf-add-text-btn') as HTMLElement | null;
+            const handBtn = document.getElementById('pdf-hand-mode-btn') as HTMLElement | null;
+            const drawBtn = document.getElementById('pdf-draw-btn') as HTMLElement | null;
+            const otherActive =
+                Boolean(addTextBtn?.classList.contains('active')) ||
+                Boolean(handBtn?.classList.contains('active')) ||
+                Boolean(drawBtn?.classList.contains('active'));
+            if (selectBtn && !otherActive) {
+                setToolbarButtonActive(selectBtn, true);
+            }
+        }
     }
 
     function clear(): void {

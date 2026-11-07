@@ -186,38 +186,29 @@ async function init() {
     });
 
     // --- Sub-Toolbar (Editing Tools) ---
+    // ADR-0063: Tool mode transitions and button states are governed strictly
+    // by api().setToolMode() / syncInteractionToolModeButtons() - single writer.
 
     // Select Mode
-    document.getElementById('pdf-select-mode-btn')?.addEventListener('click', (e) => {
-        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-        (e.currentTarget as HTMLElement).classList.add('active');
-        setHandToolActive(false);
+    document.getElementById('pdf-select-mode-btn')?.addEventListener('click', () => {
         void api()?.exitTextEditMode();
-        void api()?.exitAnnotationMode();
+        void api()?.setToolMode('select');
     });
 
     // Hand Tool
-    document.getElementById('pdf-hand-mode-btn')?.addEventListener('click', (e) => {
-        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-        (e.currentTarget as HTMLElement).classList.add('active');
+    document.getElementById('pdf-hand-mode-btn')?.addEventListener('click', () => {
         void api()?.exitTextEditMode();
-        void api()?.exitAnnotationMode();
-        setHandToolActive(true);
+        void api()?.setToolMode('hand');
     });
 
     // Add Text Mode
     document.getElementById('pdf-add-text-btn')?.addEventListener('click', () => {
-        setHandToolActive(false);
         void api()?.toggleTextEditMode();
     });
 
     // Draw (Placeholder)
-    document.getElementById('pdf-draw-btn')?.addEventListener('click', (e) => {
-        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-        (e.currentTarget as HTMLElement).classList.add('active');
-        setHandToolActive(false);
-        void api()?.exitTextEditMode();
-        void api()?.exitAnnotationMode();
+    document.getElementById('pdf-draw-btn')?.addEventListener('click', () => {
+        void api()?.setToolMode('draw');
         const pathSpan = document.getElementById('file-path');
         if (pathSpan) {
             const prev = pathSpan.textContent;
@@ -230,7 +221,6 @@ async function init() {
 
     // Highlight Annotation Mode
     document.getElementById('pdf-highlight-btn')?.addEventListener('click', () => {
-        setHandToolActive(false);
         void api()?.toggleAnnotation();
     });
 

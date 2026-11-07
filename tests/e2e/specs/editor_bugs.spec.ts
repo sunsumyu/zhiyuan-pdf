@@ -289,15 +289,27 @@ describe('Editor interaction bugs', () => {
         );
     });
 
-    it('Bug 5: highlight mode is mutually exclusive with select / add-text tools', async () => {
+    it('Bug 5: highlight mode is strictly mutually exclusive with select / hand / add-text tools (ADR-0063)', async () => {
         const readMode = async () => (await browser.execute(() => {
             const hl = document.getElementById('pdf-highlight-btn');
+            const sel = document.getElementById('pdf-select-mode-btn');
+            const hand = document.getElementById('pdf-hand-mode-btn');
+            const addText = document.getElementById('pdf-add-text-btn');
             const targets = document.getElementById('pdf-annotation-target-overlay');
             return {
                 highlightActive: !!hl?.classList.contains('active'),
+                selectActive: !!sel?.classList.contains('active'),
+                handActive: !!hand?.classList.contains('active'),
+                addTextActive: !!addText?.classList.contains('active'),
                 targetsIntercept: targets ? targets.style.pointerEvents === 'auto' : false,
             };
-        })) as { highlightActive: boolean; targetsIntercept: boolean };
+        })) as {
+            highlightActive: boolean;
+            selectActive: boolean;
+            handActive: boolean;
+            addTextActive: boolean;
+            targetsIntercept: boolean;
+        };
 
         const click = async (id: string) => {
             await browser.execute((btnId: string) => {
@@ -305,22 +317,54 @@ describe('Editor interaction bugs', () => {
             }, id);
         };
 
-        // Highlight on → Select must switch it off (visual AND behavioural)
+        // 1. Highlight on → Select must turn OFF visually and behaviourally
         await click('pdf-highlight-btn');
-        await browser.waitUntil(async () => (await readMode()).highlightActive, { timeout: 5000, timeoutMsg: 'highlight did not turn on' });
-        await click('pdf-select-mode-btn');
-        await browser.waitUntil(async () => {
-            const m = await readMode();
-            return !m.highlightActive && !m.targetsIntercept;
-        }, { timeout: 5000, timeoutMsg: 'Select tool left highlight targets intercepting clicks' });
+        await browser.waitUntil(
+            async () => {
+                const m = await readMode();
+                return m.highlightActive && !m.selectActive && !m.handActive && !m.addTextActive && m.targetsIntercept;
+            },
+            { timeout: 5000, timeoutMsg: 'highlight on failed to deactivate select button' }
+        );
 
-        // Highlight on → Add Text must switch it off
-        await click('pdf-highlight-btn');
-        await browser.waitUntil(async () => (await readMode()).highlightActive, { timeout: 5000, timeoutMsg: 'highlight did not turn on (2nd)' });
+        // 2. Select click → Highlight must turn OFF and Select turns ON
+        await click('pdf-select-mode-btn');
+        await browser.waitUntil(
+            async () => {
+                const m = await readMode();
+                return !m.highlightActive && m.selectActive && !m.handActive && !m.addTextActive && !m.targetsIntercept;
+            },
+            { timeout: 5000, timeoutMsg: 'Select tool failed to activate or left highlight intercepting' }
+        );
+
+        // 3. Hand click → Select turns OFF, Hand turns ON
+        await click('pdf-hand-mode-btn');
+        await browser.waitUntil(
+            async () => {
+                const m = await readMode();
+                return !m.highlightActive && !m.selectActive && m.handActive && !m.addTextActive;
+            },
+            { timeout: 5000, timeoutMsg: 'Hand tool failed to activate or left select button active' }
+        );
+
+        // 4. Add Text click → Hand turns OFF, Add Text turns ON
         await click('pdf-add-text-btn');
-        await browser.waitUntil(async () => {
-            const m = await readMode();
-            return !m.highlightActive && !m.targetsIntercept;
-        }, { timeout: 5000, timeoutMsg: 'Add Text left highlight mode enabled' });
+        await browser.waitUntil(
+            async () => {
+                const m = await readMode();
+                return !m.highlightActive && !m.selectActive && !m.handActive && m.addTextActive;
+            },
+            { timeout: 5000, timeoutMsg: 'Add text failed to activate or left other tools active' }
+        );
+
+        // 5. Select click → Add Text turns OFF, Select turns ON
+        await click('pdf-select-mode-btn');
+        await browser.waitUntil(
+            async () => {
+                const m = await readMode();
+                return !m.highlightActive && m.selectActive && !m.handActive && !m.addTextActive;
+            },
+            { timeout: 5000, timeoutMsg: 'Return to select tool failed' }
+        );
     });
 });

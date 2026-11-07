@@ -4,6 +4,25 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-08 — 交互工具模式单写者权威与选择/高亮双激活闭环（ADR-0063）
+
+- **立项**：解决前一会话遗留的交互缺陷：开启高亮标注时选择按钮（Select）未被关闭导致双按钮激活、抓手（Hand）与高亮模式双激活、退出非选择模式时状态悬空，以及 `main.ts` 中的 DOM 旁路修改违背【单写者铁律】的问题。
+- **架构收敛（ADR-0063 / Postmortem: 2026-11-08-tool-mode-authority-and-select-highlight-dual-active）**：
+  1. **定义交互工具模式**：导出 `InteractionToolMode = 'select' | 'hand' | 'text-edit' | 'draw' | 'highlight'`；
+  2. **单一 UI 呈现写者**：在 `pdf_viewer_dom.ts` 中实现 `syncInteractionToolModeButtons(mode)`，原子化同步 5 个工具按钮激活状态与 `#format-toolbar` 启用状态；
+  3. **单一状态与动作权威**：在 `pdf_viewer_api.ts` 中实现 `setToolMode` / `getToolMode`，集中调度模式切换并退出其他模式；
+  4. **清退旁路修改**：`main.ts` 彻底移除 `querySelectorAll('.tool-btn')` 盲写 DOM，统一走 API 协调。
+- **红灯契约先行**：
+  - 新增 `src/__tests__/tool_mode_authority_contract.test.ts`（实现前红 2 failed → 实现后绿 2 passed）。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：289 passed
+  - `npx wasm-pack test --node crates/pdf-viewer-ui`：31 passed
+  - `npx vitest run src/__tests__/`：65 files / 322 passed (100%)
+  - `cargo clippy`：native + wasm32 0 warning
+  - `npm run build` (`tsc && vite build`)：通过
+  - 实机桌面 E2E：`editor_bugs.spec.ts` 5/5 passed（覆盖全模式轮转互斥验证）
+- **外部保留文件**（RAG 相关、`Cargo.*`、`core/src/lib.rs`）严格未触碰、未暂存、未提交。
+
 ## 会话 2026-11-01 — 编辑宿主编排去重 + 死探针清退（ADR-0062，B1 第一刀）
 
 - **立项**：用户「继续分析」——对 ADR-0059~0061 之后的当前树做删除测试复扫
