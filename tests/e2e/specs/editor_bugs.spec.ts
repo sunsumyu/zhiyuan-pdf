@@ -449,4 +449,62 @@ describe('Editor interaction bugs', () => {
             { timeout: 5000, timeoutMsg: 'Escape failed to exit Highlight mode back to Select mode' },
         );
     });
+
+    it('Bug 7: clicking #pdf-scroll-container outside page commits active block and keeps text-edit mode intact', async () => {
+        // 1. Re-enter Add Text mode
+        await browser.execute(() => {
+            const addTextBtn = document.getElementById('pdf-add-text-btn');
+            if (!addTextBtn?.classList.contains('active')) {
+                addTextBtn?.click();
+            }
+        });
+        await browser.pause(300);
+
+        // 2. Click a paragraph to open the active editor block
+        const pPoint = await getParagraphCenterPoint();
+        if (!pPoint) throw new Error('No paragraph found for Bug 7 test');
+        await clickAtViewportPoint(pPoint.x, pPoint.y);
+
+        await browser.waitUntil(
+            async () => !!(await readActiveTextarea()),
+            { timeout: 3000, timeoutMsg: 'Editor did not open on paragraph click in Bug 7' },
+        );
+
+        // 3. Edit text inside the block
+        await browser.execute(() => {
+            const ta = document.getElementById('pdf-editor-textarea-vector') as HTMLTextAreaElement | null;
+            if (!ta) return;
+            ta.value = `${ta.value} [OUTSIDE_COMMIT]`;
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+
+        // 4. Dispatch pointerdown on #pdf-scroll-container (outside #pdf-page-container)
+        await browser.execute(() => {
+            const scroller = document.getElementById('pdf-scroll-container');
+            scroller?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
+        });
+
+        // 5. Verify editor shell closes, Add Text mode stays active, and reopening the block shows committed text
+        await browser.waitUntil(
+            async () => {
+                return (await browser.execute(() => {
+                    const shell = document.getElementById('pdf-editor-shell-vector');
+                    const addTextBtn = document.getElementById('pdf-add-text-btn');
+                    const shellClosed = !shell || getComputedStyle(shell).display === 'none';
+                    return shellClosed && !!addTextBtn?.classList.contains('active');
+                })) as boolean;
+            },
+            { timeout: 5000, timeoutMsg: 'Outside pointerdown on #pdf-scroll-container failed to commit/close editor or deactivated Add Text mode' },
+        );
+
+        // 6. Re-open paragraph to confirm edit was committed
+        await clickAtViewportPoint(pPoint.x, pPoint.y);
+        await browser.waitUntil(
+            async () => {
+                const ta = await readActiveTextarea();
+                return !!ta?.value.includes('[OUTSIDE_COMMIT]');
+            },
+            { timeout: 5000, timeoutMsg: 'Outside click on #pdf-scroll-container did not preserve committed text' },
+        );
+    });
 });

@@ -60,6 +60,23 @@
 - **下一循环候选**：仅余 B1 主体（`createEditorHost` 深度提取——专项会话 +
   独立行为契约）；干净负载复跑 cadence 确认。
 
+## 会话 2026-11-08（续 2） — 段落编辑提交底图重绘、`clear()` 外部监听保持与活跃块判定收敛
+
+- **立项**：排查编辑宿主（`src/bridge/editor/index.ts`）与 Rust 渲染事务（`render_transaction.rs`）的交接契约，发现并修复三项高危交互缺陷：
+  1. **段落提交退出后漏调 `renderCurrentPage` 导致底图空洞或旧字残留**：Rust 侧 `commit_editor_tx` 明确约定由 JS 宿主在提交后调用 `renderCurrentPage('documentMutation')`，但 `commitEditor()` 隐藏 `#pdf-editor-shell-vector` 后未触发重绘，导致输入时被抑制擦除的原段落在退出编辑后变为空白或停留旧文本。
+  2. **`editorHost.clear()` 永久移除 `window` 级 `handleOutsidePointerDown` 监听**：每次打开 PDF（`openTextPdfFlow`）或呈现预览帧都会调用 `clear()`，导致外部点击监听在打开文档时即被永久卸载；且 `handleOutsidePointerDown` 在 `commitEditor()` 后多余调用了 `closeEditor(true)`，会静默关闭 Rust 侧 `EditMode`。
+  3. **`editorHost.isActive()` 混淆 `Editing` 与 `EditingBlock`**：Rust 侧 `EditorSession::is_active()` 在未打开段落块的 `SessionState::Editing` 下也返回 `true`，导致 `index.ts` 在无活跃块时仍判定为 `isActive() === true`。
+- **修复内容（Postmortem: `docs/bug-postmortems/2026-11-08-editor-commit-render-and-outside-click-lifecycle.md`）**：
+  1. `commitEditor()` 在 `api.commit()` 后调用 `await deps.renderCurrentPage(commitResult?.data?.changed ? 'documentMutation' : 'default')` 与 `deps.syncViewerState?.()`；
+  2. `clear()` 保持 `handleOutsidePointerDown` 监听不卸载，`handleOutsidePointerDown` 收敛为仅调用 `void commitEditor()`；
+  3. 提炼 `isBlockActive()` 以 `!!snapshot.activeTarget` 精确判定是否有活跃段落编辑块。
+- **红灯契约先行**：
+  - 新增 `src/__tests__/editor_commit_render_and_outside_click_contract.test.ts`（实现前 3 failed → 实现后 3/3 passed）。
+- **门禁全绿**：
+  - `npx vitest run src/__tests__/`：68 files / 331 passed (100%)
+  - `npm run build` (`tsc && vite build`)：0 errors
+  - 实机桌面 E2E：`editor_bugs.spec.ts` 7/7 passed（新增 Bug 7 验证点击 `#pdf-scroll-container` 外部区域提交段落编辑并保持 `Add Text` 模式一致）
+
 ## 会话 2026-11-08（续） — 抓手模式文本层防抢占、`Escape` 全模式重置与批注模式互斥收敛
 
 - **立项**：深入排查交互工具层与快捷键边界，发现并修复三项耦合缺陷：

@@ -290,7 +290,7 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
                 event.stopPropagation();
 
                 const snapshot = readLegacySnapshot();
-                const isCurrentlyActive = !!snapshot?.activeTarget || api.isActive();
+                const isCurrentlyActive = isBlockActive(snapshot);
 
                 // Hit test via new API
                 const referenceBox = readHostReferenceBox(nodes.root);
@@ -440,6 +440,13 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
         return api.readLegacySnapshot(getLastDisplayZoom());
     }
 
+    function isBlockActive(snapshot: LegacySnapshot | null = readLegacySnapshot()): boolean {
+        if (snapshot !== null && snapshot !== undefined) {
+            return !!snapshot.activeTarget;
+        }
+        return api.isActive();
+    }
+
     function renderActiveEditor(displayZoom = getLastDisplayZoom()): void {
         const nodes = ensureNodes();
         if (!nodes) return;
@@ -501,12 +508,14 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
         );
 
         // Commit active block edits
-        api.commit({ draftText, caretIndex });
+        const commitResult = api.commit({ draftText, caretIndex });
         // Maintain text edit mode enabled so interaction targets remain active
         api.setEditMode(true);
         hideEditorShell();
         syncTargets(getLastDisplayZoom());
         syncFormatButtons();
+        await deps.renderCurrentPage(commitResult?.data?.changed ? 'documentMutation' : 'default');
+        deps.syncViewerState?.();
     }
 
     async function commitForSave(): Promise<void> {
@@ -738,8 +747,7 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
     
     function handleOutsidePointerDown(event: PointerEvent | MouseEvent): void {
         const snapshot = readLegacySnapshot();
-        const isCurrentlyActive = !!snapshot?.activeTarget || api.isActive();
-        if (!isCurrentlyActive) return;
+        if (!isBlockActive(snapshot)) return;
 
         const target = event.target as HTMLElement | null;
         if (!target) return;
@@ -753,10 +761,7 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             return;
         }
 
-        void commitEditor().then(() => {
-            closeEditor(true);
-            syncTargets(getLastDisplayZoom());
-        });
+        void commitEditor();
     }
 
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -766,9 +771,6 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
     return {
         syncTargets,
         clear: () => {
-            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-                window.removeEventListener('pointerdown', handleOutsidePointerDown, { capture: true });
-            }
             const nodes = ensureNodes();
             if (!nodes) return;
             hideInteractionTargets(nodes);
@@ -820,13 +822,9 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             }
         },
         isTextEditEnabled: () => !!readLegacySnapshot()?.enabled,
-        isActive: () => {
-            const snapshot = readLegacySnapshot();
-            return !!snapshot?.activeTarget || api.isActive();
-        },
+        isActive: () => isBlockActive(),
         undo: async () => {
-            const isCurrentlyActive = !!readLegacySnapshot()?.activeTarget || api.isActive();
-            if (!isCurrentlyActive) return false;
+            if (!isBlockActive()) return false;
             const res = api.undo();
             if (!res?.ok || !res.data) return false;
             const result = res.data;
@@ -847,8 +845,7 @@ export function createEditorHost(deps: EditorHostDeps): EditorHost {
             return true;
         },
         redo: async () => {
-            const isCurrentlyActive = !!readLegacySnapshot()?.activeTarget || api.isActive();
-            if (!isCurrentlyActive) return false;
+            if (!isBlockActive()) return false;
             const res = api.redo();
             if (!res?.ok || !res.data) return false;
             const result = res.data;
