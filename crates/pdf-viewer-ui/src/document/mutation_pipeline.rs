@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::present::plan_builder::FramePlanRequest;
 use crate::present::present_store::schedule_render_frame_request;
-use crate::render::workflow::RenderFrameEnvelope;
+use pdf_viewer_core::render::frame_outputs::RenderFrameEnvelope;
 use crate::viewer::viewer_controller::note_document_mutation;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

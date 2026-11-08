@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::render::plan_builder::FramePlanResult;
 use crate::render::progressive::{ProgressiveRenderStart, ProgressiveRenderStep};
 
-pub type RenderFrameEnvelope = crate::render::scheduler::RenderFrameEnvelope<FramePlanResult>;
-pub type RenderFrameTransition = crate::render::scheduler::RenderFrameTransition<FramePlanResult>;
+pub type RenderFrameEnvelope = crate::render::frame_state::RenderFrameEnvelope<FramePlanResult>;
+pub type RenderFrameTransition = crate::render::frame_state::RenderFrameTransition<FramePlanResult>;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]

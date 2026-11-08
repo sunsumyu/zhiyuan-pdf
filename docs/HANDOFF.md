@@ -4,6 +4,41 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-08（二）— 渲染帧模块诚实命名（ADR-0064，审计 §D 闭环）
+
+- **立项**：审计遗留最后一项 §D（Mysterious Name）——`scheduler.rs` 实为纯
+  数据结构（真调度器是 `tile_scheduler.rs`）、`workflow.rs` 零编排、UI 同名
+  模块承载 settle 逻辑。完成后 2026-10-18 审计仅余 B1 主体。
+- **取证纠正（重要）**：初判 UI `render/workflow.rs` 为纯 re-export shim
+  （凭 import 面采样），`git rm` 后读全文件发现其承载
+  `settle_render_frame_inner`（ADR-0022 幻影缓存条目契约实质，~90 行）
+  → **立即恢复**并按真实内容重命名；契约测试注释与断言同步订正。
+  教训：删除测试必须读全文件。
+- **实现**：`scheduler.rs`→`frame_state.rs`、core `workflow.rs`→
+  `frame_outputs.rs`、UI `workflow.rs`→`frame_settle.rs`、
+  `workflow_tests.rs`→`frame_settle_tests.rs`；9 个 UI 消费方从
+  `crate::render::workflow::` 改走 canonical `pdf_viewer_core::render::frame_outputs::`；
+  `render_store` 的 core re-export 指向 `frame_state`。
+- **红灯契约先行**：`src/__tests__/frame_module_naming.test.ts` 5 例。
+  **实现前 5 红 → 实现后 5/5 绿**。
+- **门禁**：core **289** / clippy 双目标 0 warning / wasm 契约 **31**
+  （`frame_settle_tests` 即 ADR-0022 契约本体，全绿）/ vitest **330** /
+  tsc 0 / TS 构建 0 / E2E zoom glob **11/12**。
+- **E2E 判读（§六，并发负载）**：`zoom_reknock_cadence` 单跑 3 次
+  `settleLatency` 790.9/784.8/726.8ms（限 ≤650），全机计时 ~2x
+  （glob 6:00 vs 基线 2:53）；现场 **CPU 100%** + 并发会话 `cargo.exe`
+  + 15 node 进程。判定环境性假失败（确定性契约 11/12 全绿 + 纯改名类型恒等）。
+  **⚠️ 待办**：并发会话结束后于干净负载复跑该 spec 一次确认。
+  **✅ 已确认（同日稍后）**：并发会话提交其工作后复跑
+  `zoom_reknock_cadence` **通过**（settleLatency 621.1ms ≤650、
+  tailEaseMedianRate 20.3/s ≥16、单跑 11.2s 回落基线）——假失败判定成立，
+  本循环无回归。
+- **工作区外部改动**：rag-ingest 在制品 + 会话「（续）」的在制品
+  （`text_layer`/`session_singletons`/`pdf_hand_tool`/`pdf_keyboard`/
+  `pdf_viewer_api` + 未跟踪 escape 契约）均未触碰、未提交。
+- **下一循环候选**：仅余 B1 主体（`createEditorHost` 深度提取——专项会话 +
+  独立行为契约）；干净负载复跑 cadence 确认。
+
 ## 会话 2026-11-08（续） — 抓手模式文本层防抢占、`Escape` 全模式重置与批注模式互斥收敛
 
 - **立项**：深入排查交互工具层与快捷键边界，发现并修复三项耦合缺陷：

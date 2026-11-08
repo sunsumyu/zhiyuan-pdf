@@ -10,7 +10,7 @@
 // the settle render was skipped entirely and the initial-zoom bitmap stayed on
 // screen, CSS-upscaled (measured R=0.812, edges 2x softer than native).
 
-use super::workflow::settle_render_frame_inner;
+use super::frame_settle::settle_render_frame_inner;
 use crate::present::plan_builder::FramePlanResult;
 use crate::render::render_store::{reset_render_state, schedule_render_frame};
 use pdf_viewer_core::render::viewport_refresh::HostViewportRefreshState;

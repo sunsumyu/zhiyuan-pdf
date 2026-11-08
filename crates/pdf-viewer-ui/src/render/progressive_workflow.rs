@@ -9,7 +9,7 @@ use crate::render::canvas::CanvasRenderer;
 use pdf_viewer_core::render::progressive::{
     ProgressiveRenderStart, ProgressiveRenderStep, ProgressiveVectorRenderTask,
 };
-use crate::render::workflow::{
+use pdf_viewer_core::render::frame_outputs::{
     progressive_start_result, progressive_step_result, ProgressiveRenderStartResult,
     ProgressiveRenderStepResult,
 };

@@ -1,5 +1,5 @@
 // Re-export pure data structures and functions from core.
-pub use pdf_viewer_core::render::workflow::*;
+pub use pdf_viewer_core::render::frame_outputs::*;
 
 use crate::render::render_store::settle_render_frame;
 use pdf_viewer_core::render::layer_cache::{

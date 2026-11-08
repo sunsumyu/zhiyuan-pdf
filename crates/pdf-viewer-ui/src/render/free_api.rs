@@ -35,7 +35,7 @@ use crate::render::progressive_workflow::{
     start_progressive_render as inner_start_progressive_render,
     step_progressive_render_offscreen as inner_step_progressive_render_offscreen,
 };
-use crate::render::workflow::RenderFrameEnvelope;
+use pdf_viewer_core::render::frame_outputs::RenderFrameEnvelope;
 use crate::zoom::zoom_controller::read_zoom_state;
 use crate::zoom::zoom_controller::step_zoom_frame_plan as inner_step_zoom_frame_plan;
 use pdf_viewer_core::render::progressive::resolve_progressive_render_policy_request;

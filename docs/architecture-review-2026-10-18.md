@@ -172,6 +172,19 @@ page_turn.rs（813 行）为内聚纯状态机（小函数群，非发散），�
 - `core/render/workflow.rs`：无流程编排，只是 DTO 组装/转换。
 - 两者是**改名**而非删除，风险中（core 内部多处引用），建议随其它 core 改动一并做。
 
+### D 已闭环（2026-11-08，ADR-0064）
+
+- `scheduler.rs` → **`frame_state.rs`**；`workflow.rs` → **`frame_outputs.rs`**；
+  UI `workflow.rs`（实为 ADR-0022 settle 契约承载者，非纯 shim——取证纠正
+  记录见 ADR）→ **`frame_settle.rs`**；`workflow_tests.rs` →
+  **`frame_settle_tests.rs`**。9 个 UI 消费方改走 canonical core 路径。
+- 哨兵 `frame_module_naming.test.ts`（5 例，红→绿）。
+- **门禁**：core 289 / clippy 双目标 0 / wasm 契约 31 / vitest 330 / tsc 0 /
+  TS 构建 0 / E2E zoom glob 11/12（`zoom_reknock_cadence` 墙钟假失败：并发
+  会话 CPU 100% 负载下全机计时 ~2x，确定性契约全绿，判读见 ADR §门禁）。
+- **本审计至此仅余 B1 主体**（`createEditorHost` 深度提取，需独立行为契约 +
+  专项会话）。
+
 ---
 
 ## 建议的本轮修复循环（AGENTS.md §五：单会话只吃一个）

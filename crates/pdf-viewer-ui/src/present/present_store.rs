@@ -14,10 +14,11 @@ use crate::render::render_store::{
     schedule_render_frame, RenderFrameEnvelope as HostRenderFrameEnvelope,
 };
 use pdf_viewer_core::render::layer_cache::{FrameCacheStoreResult, HostFrameCacheState, HostPresentState};
-use crate::render::workflow::{
+use pdf_viewer_core::render::frame_outputs::{
     build_render_frame_envelope, frame_plan_requires_render, frame_plans_share_render_work,
-    settle_render_frame_inner, RenderFrameEnvelope, RenderFrameTransition,
+    RenderFrameEnvelope, RenderFrameTransition,
 };
+use crate::render::frame_settle::settle_render_frame_inner;
 use crate::viewer::viewer_store;
 use pdf_viewer_core::render::viewport_refresh::{HostViewportRefreshState, ViewportRefreshDecision};
 use crate::zoom::zoom_store;

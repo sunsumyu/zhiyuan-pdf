@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use crate::render::workflow::RenderFrameEnvelope;
+use pdf_viewer_core::render::frame_outputs::RenderFrameEnvelope;
 
 #[derive(Default)]
 pub struct HostRenderLoopState {

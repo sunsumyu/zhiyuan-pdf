@@ -1,14 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::present::present_store::settle_render_frame;
-use crate::render::workflow::RenderFrameTransition;
+use pdf_viewer_core::render::frame_outputs::RenderFrameTransition;
 use crate::viewer::viewer_controller::set_page_size;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RenderCommitResult {
     pub accepted: bool,
-    pub next_frame: Option<crate::render::workflow::RenderFrameEnvelope>,
+    pub next_frame: Option<pdf_viewer_core::render::frame_outputs::RenderFrameEnvelope>,
     pub page_width: f32,
     pub page_height: f32,
 }

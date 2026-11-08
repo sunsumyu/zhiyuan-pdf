@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 // Re-export pure data structures from core.
-pub use pdf_viewer_core::render::scheduler::*;
+pub use pdf_viewer_core::render::frame_state::*;
 
 use pdf_viewer_core::render::plan_builder::FramePlanResult;
 

@@ -17,7 +17,7 @@ use crate::editor::orchestrator::commit::commit_active_editor_text;
 use crate::editor::session::{active_editor_draft_text, active_editor_has_session_changes, active_editor_state};
 use crate::present::plan_builder::FramePlanRequest;
 use crate::present::present_store::schedule_render_frame_request;
-use crate::render::workflow::RenderFrameEnvelope;
+use pdf_viewer_core::render::frame_outputs::RenderFrameEnvelope;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]

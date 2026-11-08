@@ -23,7 +23,7 @@ use super::free_api::schedule_render_follow_up;
 use crate::present::plan_builder::FramePlanRequest;
 use crate::render::host_runtime::reset_render_loop_runtime;
 use crate::render::render_store::reset_render_state;
-use crate::render::workflow::RenderFrameEnvelope;
+use pdf_viewer_core::render::frame_outputs::RenderFrameEnvelope;
 use crate::present::present_store::reset_present_runtime;
 use crate::zoom::zoom_store::{reset_zoom_state, with_zoom_state_mut};
 
