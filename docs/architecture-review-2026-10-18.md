@@ -88,6 +88,39 @@
   临时探针，违反 §〇.5 热路径洁净）→ 已按死门禁优先级**独立成环清退**
   （2 例哨兵 `editor_input_path_clean.test.ts`，红→绿），B1 结构项仍留候。
 
+### B1 终审（2026-11-08，ADR-0065）——判定：组合根，不拆（同 B2 判例）
+
+**发散源实证**：`git log -- index.ts` 全史 10 次提交，其中 **6 次集中在
+2026-10-31~11-01 的 48 小时**，且各为互不相关原因——格式工具栏同步（50b675b）、
+热路径诊断残留（51b76e3）、blank-click/指针管线（9cc58e7）、undo 优先级
+（91eb047）、blur 补偿+底面重绘（67535e0）、编排去重（14fb2a0）。
+**Divergent Change 实锤**。但其后每个原因的**持久部分均已外部化或收敛**：
+
+| 原职责 | 现状 |
+|---|---|
+| 格式/工具按钮呈现 | → `pdf_viewer_dom.ts`（`syncEditorFormatButtons` / `syncInteractionToolModeButtons`，ADR-0057/0063 单写者） |
+| 诊断探针 | → 已删除（ADR-0058，哨兵钉死） |
+| 命令转发编排 | → 文件内单实现 helper（ADR-0062：`applyCommandWithCaretSync` / `renderCurrentPagePreservingEditorFocus`，`syncInput` 先于 `applyCommand` 顺序契约钉死） |
+| DOM 视图/节点 | → `editor_host_view.ts`（既存） |
+| 剩余 | **组合根本质**：6 项抑制/caret 状态机 × 13 回调 × 生命周期编排 |
+
+**耦合矩阵取证**（6 状态变量 × 23 函数）：`suppressBlurCommitForSave` 仅
+`saveEdits` 写；`suppressBlurCommitForRender` 已被 loop-6 helper 独占；
+提交流（`commitEditor`/`commitForSave`/`closeEditor`/`saveEdits`）各仅 5-10 行
+纯编排，共享面 8+ 能力（api/deps/ensureNodes/readTextareaCaret/
+readLegacySnapshot/hideEditorShell/syncTargets/syncFormatButtons）——**提取
+即把同样耦合搬进宽参数工厂**，重演 B2 记录的"晚绑定互引"反模式
+（2026-10-06 复核与 2026-10-18 审计对 createPdfViewerRuntime 的判例）。
+
+**判定：不拆**。剩余部分是编辑宿主的本质状态机（与 `ZOOM_STATE` 所有者同类），
+非发散式变化的残留。
+
+**重开条件（可证伪）**：满足任一即重新立项 `editor_command_bridge` 提取——
+① 提交流出现第二个 `suppressBlurCommitForSave` 写者；
+② `ensureNodes` 回调数 >16 或单回调 >80 行；
+③ 命令转发编排出现第二份实现（哨兵 `editor_host_choreography_dedup` 变红）；
+④ 该文件再次出现"48 小时 ≥3 个互不相关原因"的修改峰值。
+
 ---
 
 ## 2026-11-01 再审计（ADR-0059~0061 之后的删除测试复扫）
