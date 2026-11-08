@@ -17,12 +17,28 @@ export function isHandToolActive(): boolean {
     return isHandActive;
 }
 
+function syncTextLayerHandShield(active: boolean): void {
+    const textLayer = document.getElementById('pdf-text-layer');
+    if (!textLayer) return;
+    textLayer.style.pointerEvents = active ? 'none' : 'auto';
+    textLayer.style.userSelect = active ? 'none' : 'text';
+    (textLayer.style as any).webkitUserSelect = active ? 'none' : 'text';
+}
+
 export function setHandToolActive(active: boolean): void {
+    syncTextLayerHandShield(active);
     if (isHandActive === active && (active ? cleanupFn !== null : true)) return;
     isHandActive = active;
 
     const scroller = document.getElementById('pdf-scroll-container');
-    if (!scroller) return;
+    if (!scroller) {
+        if (cleanupFn) {
+            cleanupFn();
+            cleanupFn = null;
+        }
+        isDragging = false;
+        return;
+    }
 
     if (cleanupFn) {
         cleanupFn();
@@ -39,8 +55,23 @@ export function setHandToolActive(active: boolean): void {
     scroller.style.cursor = 'grab';
     scroller.style.userSelect = 'none';
 
+    let activeMoveListener: ((moveEvent: MouseEvent) => void) | null = null;
+    let activeUpListener: (() => void) | null = null;
+
+    const detachWindowDragListeners = () => {
+        if (activeMoveListener) {
+            window.removeEventListener('mousemove', activeMoveListener);
+            activeMoveListener = null;
+        }
+        if (activeUpListener) {
+            window.removeEventListener('mouseup', activeUpListener);
+            activeUpListener = null;
+        }
+    };
+
     const onMouseDown = (e: MouseEvent) => {
         if (e.button !== 0) return;
+        detachWindowDragListeners();
         isDragging = true;
         startX = e.clientX;
         startY = e.clientY;
@@ -61,16 +92,18 @@ export function setHandToolActive(active: boolean): void {
             if (isHandActive) {
                 scroller.style.cursor = 'grab';
             }
-            window.removeEventListener('mousemove', onMouseMove);
-            window.removeEventListener('mouseup', onMouseUp);
+            detachWindowDragListeners();
         };
 
+        activeMoveListener = onMouseMove;
+        activeUpListener = onMouseUp;
         window.addEventListener('mousemove', onMouseMove);
         window.addEventListener('mouseup', onMouseUp);
     };
 
     scroller.addEventListener('mousedown', onMouseDown);
     cleanupFn = () => {
+        detachWindowDragListeners();
         scroller.removeEventListener('mousedown', onMouseDown);
         scroller.style.cursor = '';
         scroller.style.userSelect = '';

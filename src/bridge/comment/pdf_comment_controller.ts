@@ -27,6 +27,8 @@ type CreatePdfCommentControllerDeps = {
 export type PdfCommentController = {
     initialize: () => void;
     toggle: () => Promise<void>;
+    setEnabled: (enabled: boolean) => Promise<void>;
+    isEnabled: () => boolean;
     refresh: () => Promise<void>;
     clear: () => void;
     togglePanel: () => Promise<void>;
@@ -254,10 +256,36 @@ export function createPdfCommentController(
         syncButtonState();
     }
 
-    async function toggle(): Promise<void> {
-        enabled = !enabled;
+    async function setEnabled(next: boolean): Promise<void> {
+        if (enabled === next) {
+            if (!next) {
+                const nodes = getPdfCommentDomNodes();
+                if (nodes.targets) {
+                    nodes.targets.innerHTML = '';
+                    nodes.targets.style.pointerEvents = 'none';
+                }
+            }
+            syncButtonState();
+            return;
+        }
+        enabled = next;
         needsReload = true;
+        if (!next) {
+            const nodes = getPdfCommentDomNodes();
+            if (nodes.targets) {
+                nodes.targets.innerHTML = '';
+                nodes.targets.style.pointerEvents = 'none';
+            }
+        }
         await refresh();
+    }
+
+    function isEnabled(): boolean {
+        return enabled;
+    }
+
+    async function toggle(): Promise<void> {
+        await setEnabled(!enabled);
     }
 
     async function togglePanel(): Promise<void> {
@@ -320,6 +348,8 @@ export function createPdfCommentController(
     return {
         initialize,
         toggle,
+        setEnabled,
+        isEnabled,
         refresh,
         clear,
         togglePanel,

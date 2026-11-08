@@ -4,6 +4,23 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-08（续） — 抓手模式文本层防抢占、`Escape` 全模式重置与批注模式互斥收敛
+
+- **立项**：深入排查交互工具层与快捷键边界，发现并修复三项耦合缺陷：
+  1. **抓手工具（Hand Tool）被 `#pdf-text-layer` 抢占与中断监听残留**：`#pdf-text-layer` 内联 `pointer-events: auto; user-select: text` 覆盖了 `#pdf-scroll-container` 的 `user-select: none` 与 `cursor: grab`，导致抓手划过文本时光标变回 `text` 且拖拽触发原生选区；若在拖拽中途按 `Escape` 或切换工具触发 `setHandToolActive(false)`，挂在 `window` 上的 `mousemove`/`mouseup` 未被清理。
+  2. **`Escape` 键无法退出非文本编辑模式**：`pdf_keyboard.ts` 的 `Escape` 分支仅退出 `text-edit`，处于 `highlight` / `hand` / `draw` / `comment` 模式时按 `Escape` 无法回到默认 `'select'` 模式。
+  3. **区域批注模式（`commentController`）游离于 `ToolMode` 互斥体系之外**：开启 `comment` 模式后切换 `text-edit`/`highlight`/`select` 时 `#pdf-comment-target-overlay` 仍保持 `pointer-events: auto` 拦截点击；反之在 `highlight`/`text-edit` 下开启 `comment` 时未退出原模式。
+- **修复内容（Postmortem: `docs/bug-postmortems/2026-11-08-escape-reset-hand-shield-and-comment-exclusion.md`）**：
+  1. `src/bridge/viewer/pdf_hand_tool.ts` 与 `src/bridge/render/text_layer.ts`：抓手激活时同步将 `#pdf-text-layer` 设为 `pointer-events: none; user-select: none`，关闭时恢复 `auto` / `text`；新增 `detachWindowDragListeners()` 确保中途失活时清理 `window` 级拖拽监听。
+  2. `src/bridge/comment/pdf_comment_controller.ts` 与 `src/bridge/viewer/pdf_viewer_api.ts`：为 `PdfCommentController` 补齐幂等 `setEnabled(boolean)` / `isEnabled()`；`setToolMode()` 与 `toggleComment()` 双向互斥；新增 `resetToolMode()` 统一回退至 `'select'` 并关闭批注目标层。
+  3. `src/bridge/viewer/pdf_keyboard.ts` 与 `src/bridge/viewer/pdf_runtime.ts`：`Escape` 分支接入 `resetToolMode()`；`src/bridge/shared/session_singletons.ts` 对未初始化的 `getWasmApi()` 增加安全兜底。
+- **红灯契约先行**：
+  - 新增 `src/__tests__/escape_hand_comment_mode_contract.test.ts`（实现前 3 failed → 实现后 3/3 passed）。
+- **门禁全绿**：
+  - `npx vitest run src/__tests__/`：66 files / 325 passed (100%)
+  - `npm run build` (`tsc && vite build`)：0 errors
+  - 实机桌面 E2E：`editor_bugs.spec.ts` 6/6 passed（新增 Bug 6 验证抓手屏蔽文本层及 `Escape` 退出抓手/高亮模式回到 `Select`）
+
 ## 会话 2026-11-08 — 交互工具模式单写者权威与选择/高亮双激活闭环（ADR-0063）
 
 - **立项**：解决前一会话遗留的交互缺陷：开启高亮标注时选择按钮（Select）未被关闭导致双按钮激活、抓手（Hand）与高亮模式双激活、退出非选择模式时状态悬空，以及 `main.ts` 中的 DOM 旁路修改违背【单写者铁律】的问题。

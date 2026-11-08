@@ -521,6 +521,7 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
         openFind: () => findController.open(),
         closeFind: () => findController.close(),
         exitTextEditMode: () => { const api = getPdfViewerAPI(); if (api) void api.exitTextEditMode(); },
+        resetToolMode: () => { const api = getPdfViewerAPI(); if (api) void api.resetToolMode(); },
         save: () => { const api = getPdfViewerAPI(); if (api) void api.save(); },
         undo: () => { const api = getPdfViewerAPI(); if (api) void api.undo(); },
         redo: () => { const api = getPdfViewerAPI(); if (api) void api.redo(); },

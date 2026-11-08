@@ -17,9 +17,13 @@ let reviewSession: ReviewSession | null = null;
 
 export function getDocumentSession(): DocumentSession | null {
     if (!documentSession) {
-        const api = getWasmApi();
-        if (typeof api?.DocumentSession === 'function') {
-            documentSession = new api.DocumentSession();
+        try {
+            const api = getWasmApi();
+            if (typeof api?.DocumentSession === 'function') {
+                documentSession = new api.DocumentSession();
+            }
+        } catch {
+            return null;
         }
     }
     return documentSession;
@@ -27,9 +31,13 @@ export function getDocumentSession(): DocumentSession | null {
 
 export function getReviewSession(): ReviewSession | null {
     if (!reviewSession) {
-        const api = getWasmApi();
-        if (typeof api?.ReviewSession === 'function') {
-            reviewSession = new api.ReviewSession();
+        try {
+            const api = getWasmApi();
+            if (typeof api?.ReviewSession === 'function') {
+                reviewSession = new api.ReviewSession();
+            }
+        } catch {
+            return null;
         }
     }
     return reviewSession;

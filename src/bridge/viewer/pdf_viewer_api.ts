@@ -49,7 +49,12 @@ export type PdfViewerApiDeps = {
         setEnabled?: (enabled: boolean) => Promise<void>;
         isEnabled?: () => boolean;
     };
-    commentController: { toggle: () => Promise<void>; togglePanel: () => Promise<void> };
+    commentController: {
+        toggle: () => Promise<void>;
+        togglePanel: () => Promise<void>;
+        setEnabled?: (enabled: boolean) => Promise<void>;
+        isEnabled?: () => boolean;
+    };
     reviewController: { togglePanel: () => Promise<void> };
     findController: {
         toggle: () => void;
@@ -97,6 +102,7 @@ export class PdfViewerAPI {
         if (mode !== 'highlight') {
             await this.deps.annotationController.setEnabled?.(false);
         }
+        await this.deps.commentController.setEnabled?.(false);
 
         // 2. Enter new mode
         if (mode === 'text-edit') {
@@ -359,7 +365,20 @@ export class PdfViewerAPI {
     // === Comment ===
 
     async toggleComment(): Promise<void> {
+        const wasEnabled = this.deps.commentController.isEnabled?.() ?? false;
+        if (!wasEnabled && (this.activeToolMode !== 'select' || this.deps.editorHost.isTextEditEnabled() || this.deps.annotationController.isEnabled?.())) {
+            await this.setToolMode('select');
+        }
         return this.deps.commentController.toggle();
+    }
+
+    async exitCommentMode(): Promise<void> {
+        await this.deps.commentController.setEnabled?.(false);
+    }
+
+    async resetToolMode(): Promise<void> {
+        await this.setToolMode('select');
+        await this.deps.commentController.setEnabled?.(false);
     }
 
     async toggleCommentPanel(): Promise<void> {

@@ -367,4 +367,86 @@ describe('Editor interaction bugs', () => {
             { timeout: 5000, timeoutMsg: 'Return to select tool failed' }
         );
     });
+
+    it('Bug 6: Hand tool shields #pdf-text-layer from selection capture and Escape resets any active tool mode back to Select', async () => {
+        // 1. Switch to Hand tool
+        await browser.execute(() => {
+            (document.getElementById('pdf-hand-mode-btn') as HTMLElement | null)?.click();
+        });
+
+        await browser.waitUntil(
+            async () => {
+                return (await browser.execute(() => {
+                    const handBtn = document.getElementById('pdf-hand-mode-btn');
+                    const scroller = document.getElementById('pdf-scroll-container');
+                    const textLayer = document.getElementById('pdf-text-layer');
+                    return (
+                        !!handBtn?.classList.contains('active') &&
+                        scroller?.style.cursor === 'grab' &&
+                        textLayer?.style.pointerEvents === 'none'
+                    );
+                })) as boolean;
+            },
+            { timeout: 5000, timeoutMsg: 'Hand tool did not shield #pdf-text-layer or set grab cursor' },
+        );
+
+        // 2. Press Escape -> should reset Hand tool back to Select mode and restore #pdf-text-layer pointer-events: auto
+        await browser.execute(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        });
+
+        await browser.waitUntil(
+            async () => {
+                return (await browser.execute(() => {
+                    const selectBtn = document.getElementById('pdf-select-mode-btn');
+                    const handBtn = document.getElementById('pdf-hand-mode-btn');
+                    const scroller = document.getElementById('pdf-scroll-container');
+                    const textLayer = document.getElementById('pdf-text-layer');
+                    return (
+                        !!selectBtn?.classList.contains('active') &&
+                        !handBtn?.classList.contains('active') &&
+                        scroller?.style.cursor === '' &&
+                        textLayer?.style.pointerEvents === 'auto'
+                    );
+                })) as boolean;
+            },
+            { timeout: 5000, timeoutMsg: 'Escape failed to reset Hand tool back to Select mode' },
+        );
+
+        // 3. Switch to Highlight mode and press Escape -> should reset Highlight mode back to Select mode
+        await browser.execute(() => {
+            (document.getElementById('pdf-highlight-btn') as HTMLElement | null)?.click();
+        });
+
+        await browser.waitUntil(
+            async () => {
+                return (await browser.execute(() => {
+                    const hlBtn = document.getElementById('pdf-highlight-btn');
+                    const targets = document.getElementById('pdf-annotation-target-overlay');
+                    return !!hlBtn?.classList.contains('active') && targets?.style.pointerEvents === 'auto';
+                })) as boolean;
+            },
+            { timeout: 5000, timeoutMsg: 'Highlight mode failed to activate before Escape test' },
+        );
+
+        await browser.execute(() => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        });
+
+        await browser.waitUntil(
+            async () => {
+                return (await browser.execute(() => {
+                    const selectBtn = document.getElementById('pdf-select-mode-btn');
+                    const hlBtn = document.getElementById('pdf-highlight-btn');
+                    const targets = document.getElementById('pdf-annotation-target-overlay');
+                    return (
+                        !!selectBtn?.classList.contains('active') &&
+                        !hlBtn?.classList.contains('active') &&
+                        targets?.style.pointerEvents === 'none'
+                    );
+                })) as boolean;
+            },
+            { timeout: 5000, timeoutMsg: 'Escape failed to exit Highlight mode back to Select mode' },
+        );
+    });
 });

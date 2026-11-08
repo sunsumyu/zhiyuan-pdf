@@ -1,4 +1,5 @@
 import { logPdfLayoutTrace } from './layout_trace';
+import { isHandToolActive } from '../viewer/pdf_hand_tool';
 
 /**
  * Updates the transparent DOM text layer overlay for native text selection.
@@ -15,6 +16,11 @@ export function updateTextLayer(
     if (!textLayer) {
         return;
     }
+
+    const handActive = isHandToolActive();
+    textLayer.style.pointerEvents = handActive ? 'none' : 'auto';
+    textLayer.style.userSelect = handActive ? 'none' : 'text';
+    (textLayer.style as any).webkitUserSelect = handActive ? 'none' : 'text';
 
     // Clear existing text layer nodes
     textLayer.innerHTML = '';

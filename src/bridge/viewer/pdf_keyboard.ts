@@ -6,6 +6,7 @@ export type PdfKeyboardShortcutDeps = {
     openFind: () => void;
     closeFind?: () => void;
     exitTextEditMode?: () => void;
+    resetToolMode?: () => void;
     save?: () => void;
     undo: () => void;
     redo: () => void;
@@ -48,13 +49,16 @@ export function createPdfKeyboardShortcutHandler(
     deps: PdfKeyboardShortcutDeps,
 ): (event: KeyboardEvent) => void {
     return (event: KeyboardEvent) => {
-        // --- Escape: exit find or text-edit mode ---
+        // --- Escape: exit find or reset active tool / comment / text-edit mode ---
         if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
             if (deps.closeFind) deps.closeFind();
             if (deps.isTextEditEnabled() && deps.exitTextEditMode) {
                 deps.exitTextEditMode();
+            }
+            if (deps.resetToolMode) {
+                deps.resetToolMode();
             }
             return;
         }
