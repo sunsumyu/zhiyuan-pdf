@@ -4,6 +4,38 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-14 — GUI 实机测试（CDP 真实输入）发现真实输入盲区 + 抓手拖拽失效修复
+
+- **立项**：用户「继续点击应用进行功能测试」。方法升级：CDP Input 域真实注入
+  （WebView2 `--remote-debugging-port=9223`，isTrusted，等价物理输入）做黑盒 GUI
+  测试——**此前全部 E2E 均为合成 dispatchEvent，对浏览器事件管线类缺陷系统性失明**。
+- **测试结果**：9 测试点——T1 启动/T2 渲染/T3 翻页/T4 缩放/T5 工具互斥（ADR-0063）/
+  T7 Escape 重置/T9 编辑器开关全过；T8 批注模式无 GUI 入口跳过。
+- **B1（高，本循环已修复）**：Hand 拖拽平移在真实输入下完全失效。根因：编辑器交互根
+  `#pdf-interaction-root-vector` 对页面 pointerdown 无条件 `preventDefault+
+  stopPropagation`（`editor/index.ts onRootPointerDown`）→ 按规范抑制兼容 mousedown
+  派发 → `pdf_hand_tool.ts` 的 scroller mousedown 监听永不触发。决定性判据：按住时
+  cursor 不变 `grabbing`。回归来源 = 2026-11-08 text-layer 屏蔽修复（事件落点从
+  text-layer 移到交互根）。修复：window capture pointerdown + pointermove/up 驱动。
+  **红灯契约** `hand_tool_pointer_pan_contract.test.ts`（前红 2 → 后绿 4/4）。
+- **门禁全绿**：vitest **337**（含契约订正：escape 契约触发方式、desktop_ui contract 6
+  标题）/ tsc+vite / e2e:build / 实机 CDP 复验（拖拽 scrollTop 0→200、cursor
+  grabbing 判据翻转）/ E2E editor_bugs **7/7**。
+- **未决（下一循环）**：
+  - **B3（高）文本编辑提交后文档视图永不更新**：草稿滞留会话（重进可见编辑文本），
+    commit 后与翻页往返重绘均绘旧文本。取证指向 `commitResult.data.changed` 为假 →
+    `renderCurrentPage('default')`；Rust 头号嫌疑 `editor_controller.rs::patch_is_noop`
+    的 `new_text == original_text` 被 `sync_editor_input` 先行同步污染。实锤需复跑加
+    chain-trace 探针。复现：CDP 真实输入双击段落 → insertText → 外部点击提交。
+  - **B2（中）** 重复 `openPdfFile` 触发 `WASM not initialized yet` error
+    （`isTextEditEnabled → syncTextEditButton`），打开第二个文件场景。
+  - **B4（低）** 编辑器 textarea 内 Ctrl+A 全选不生效；**B5（低）** Highlight 模式
+    状态栏显示 "Drawing tool coming soon."（文案错位）。
+- **经验**：合成事件 E2E 绕过 pointer→mouse 兼容管线；核心交互（拖拽/点击提交）需要
+  一条 CDP 真实输入冒烟通道。证据截图 `gui-test-screenshots/`（18 张，用完可删）。
+- **工作区外部改动**：rag-ingest 在制品（`Cargo.*`、`core/src/lib.rs`、`rag/`、
+  `rag-ingest/`、ADR-0043）未触碰、未提交。
+
 ## 会话 2026-11-08（三）— B1 终审：判定组合根不拆，2026-10-18 审计全面闭环（ADR-0065）
 
 - **立项**：B1 主体的立项前提（编辑域静默 7 天 + 负载回落）首次成立，开工前

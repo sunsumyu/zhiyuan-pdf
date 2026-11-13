@@ -122,22 +122,31 @@ describe('Escape Reset, Hand Tool Text-Layer Shield & Comment Mode Mutual Exclus
         expect(textLayer.style.pointerEvents).toBe('none');
         expect(textLayer.style.userSelect).toBe('none');
 
-        // Start a drag (mousedown without mouseup)
-        scroller.dispatchEvent({ type: 'mousedown', button: 0, clientX: 300, clientY: 400 });
+        // Start a drag (window-capture pointerdown on the page area; the compatibility
+        // mousedown is suppressed by the editor interaction root, so panning is
+        // pointer-event driven — see 2026-11-14 hand-tool postmortem)
+        (globalThis as any).window.dispatchEvent({
+            type: 'pointerdown',
+            button: 0,
+            clientX: 300,
+            clientY: 400,
+            target: { closest: () => scroller },
+            preventDefault: vi.fn(),
+        });
         expect(scroller.style.cursor).toBe('grabbing');
-        expect((windowListeners.get('mousemove') ?? []).length).toBe(1);
+        expect((windowListeners.get('pointermove') ?? []).length).toBe(1);
 
         // Deactivate hand tool mid-drag (e.g. user presses Escape while holding mouse button)
         setHandToolActive(false);
         expect(isHandToolActive()).toBe(false);
         expect(textLayer.style.pointerEvents).toBe('auto');
         expect(textLayer.style.userSelect).toBe('text');
-        expect((windowListeners.get('mousemove') ?? []).length).toBe(0);
-        expect((windowListeners.get('mouseup') ?? []).length).toBe(0);
+        expect((windowListeners.get('pointermove') ?? []).length).toBe(0);
+        expect((windowListeners.get('pointerup') ?? []).length).toBe(0);
 
-        // Subsequent mousemove must NOT pan the scroller
+        // Subsequent pointermove must NOT pan the scroller
         const prevScrollLeft = scroller.scrollLeft;
-        (globalThis as any).window.dispatchEvent({ type: 'mousemove', clientX: 200, clientY: 300 });
+        (globalThis as any).window.dispatchEvent({ type: 'pointermove', clientX: 200, clientY: 300 });
         expect(scroller.scrollLeft).toBe(prevScrollLeft);
     });
 

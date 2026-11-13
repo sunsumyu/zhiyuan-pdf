@@ -287,7 +287,7 @@ describe('Desktop UI Interactions Contract (ADR-0054)', () => {
         expect(nextPageMock).toHaveBeenCalledTimes(1);
     });
 
-    it('contract 6: setHandToolActive toggles grab cursor and handles panning on mousedown/drag', () => {
+    it('contract 6: setHandToolActive toggles grab cursor (panning is pointer-driven — see hand_tool_pointer_pan_contract)', () => {
         installFakeDom(`
             <div id="pdf-scroll-container" style="display: block;"></div>
         `);
