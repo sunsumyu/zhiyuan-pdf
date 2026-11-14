@@ -2,7 +2,7 @@
 
 - **日期**: 2026-11-14
 - **严重度**: 高（核心阅读交互失效，且 E2E 全绿掩盖）
-- **状态**: 本循环修复（pointer 事件驱动）
+- **状态**: 本循环修复（pointer 事件驱动）；同文 §B3 同日完成两层修复
 - **关联**: 2026-11-08 `escape-reset-hand-shield-and-comment-exclusion`（回归来源）、ADR-0063（工具模式单写者）、ADR-0065（编辑宿主组合根不拆）
 
 ## 现象
@@ -78,7 +78,7 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
   （`cannot move state from Destroyed`）致应用崩溃——取证工具链副作用，勿对
   Tauri 窗口使用；置前改用 Win32 `SetForegroundWindow`。
 
-## B3（高）文本编辑提交后文档视图永不更新 — 2026-11-14（续）第一层修复，第二层待办
+## B3（高）文本编辑提交后文档视图永不更新 — 2026-11-14（续）两层全部修复
 
 ### 取证链（[CHAIN] + 逐 canvas 像素 + tile 层铁证）
 
@@ -103,14 +103,29 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
    （`progressive_workflow.rs`）。→ 瓦片重绘出的位图仍是旧字，同 key 同位置
    样式不变，视觉永不更新。
 
-### 剩余修复方向（下一循环，需架构决策）
+### 第二层修复（同日完成，方案 A 变体：传递 patch 源而非派生 overlays）
 
-- 方案 A：RENDER_PAGE 消息携带主线程收集的 overlays（`collect_paragraph_render_overlays`
-  结果序列化），worker 渲染时应用 suppress+overlay——worker 协议扩展 + `render_page`
-  支持外部注入 overlays。
-- 方案 B：patch 应用下沉到 paint plan 构建层（bundle 重建时产出含 patch 的 plan），
-  主/worker 渲染自然一致——改动面更大但消除双路径分歧。
-- 判据：真实输入下编辑提交 → 截图新字上屏；瓦片 canvas 内容含新文本。
+- **Rust**：`ui_state_store.rs::import_persistable_patches`（全量快照替换：clear +
+  `apply_patch_maps` 复用，含 snapshot→replacementTarget；不触碰 undo/redo、不 bump
+  revision——worker 侧无这些消费者）+ `render/free_api.rs` 两个 wasm 导出
+  `exportPersistablePatchesJson` / `importPersistablePatchesJson`。
+- **TS**：`renderTileRegion` 的 RENDER_PAGE 消息随帧携带
+  `patchesJson`（主线程 wasm 实时导出）；worker 于 `createRenderWasmApi` 后
+  幂等导入——worker 走同一 progressive 链（`startProgressiveRender` 内
+  `collect_paragraph_render_overlays` 读 patch 存储），suppress+overlay 全链自动复用。
+- **契约**：`paragraph_overlay.rs::imported_patches_drive_overlay_collection` /
+  `import_replaces_previous_state`（wasm-pack，前红＝编译失败，后绿 33/33）。
+- **实机判据达成**（CDP 真实输入，窗口 Win32 置前）：编辑提交后瓦片重绘出
+  patch 后文本、旧字零残留；可见文本与 textarea 值逐字符一致
+  （`b3layer2_clean_commit.png`）。门禁：wasm-pack 33 / vitest 339 / wasm32 clippy
+  0 warning / E2E editor_bugs 7/7。
+
+### 残留（新观察，未修）
+
+- **长文本溢出**：编辑后文本超出原段落单行高度时，overlay 按宽度折行但绘制区域
+  不扩展，行溢出压到下方对象（如红矩形）上——段落高度扩展待办（P2）。
+- **B4 细化**：连续快速合成键（Ctrl+A / 连发 Backspace）仅部分生效；物理键盘
+  repeat（isTrusted 独立事件）待复验归因（编辑器 keydown/suppress 交互）。
 
 ### 经验（B3 补充）
 

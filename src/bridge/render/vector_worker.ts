@@ -12,6 +12,8 @@ export type VectorWorkerRequest =
         postedAt?: number;
         modelJson?: string;
         paintPlanJson?: string;
+        /** B3 layer-2: main-thread patch snapshot; imported per render (idempotent full replace). */
+        patchesJson?: string;
         zoom: number;
         dpr: number;
         viewportLeft: number;
@@ -64,6 +66,12 @@ self.onmessage = async (e: MessageEvent<VectorWorkerRequest>) => {
             renderCancelled = false;
             await ensureWasmInitialized();
             const wasm = createRenderWasmApi(getWasmApi);
+            // B3 layer-2: the worker wasm instance owns no editor session; without
+            // importing the main-thread patch snapshot the tile bitmap is rendered
+            // from the raw document and every re-rendered tile paints stale text.
+            if (typeof msg.patchesJson === 'string') {
+                wasm.importPersistablePatchesJson(msg.patchesJson);
+            }
 
             if (msg.imageCacheMap) {
                 for (const old of storedImageCacheMap.values()) {

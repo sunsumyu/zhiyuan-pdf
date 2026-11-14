@@ -252,7 +252,9 @@ pub fn collect_paragraph_render_overlays(
 mod persisted_overlay_tests {
     use super::*;
     use pdf_viewer_core::persistence::models::PersistableRegionPatch;
-    use crate::ui_state_store::{apply_patch_with_history, read_patch_state};
+    use crate::ui_state_store::{
+        apply_patch_with_history, import_persistable_patches, read_patch_state,
+    };
     use pdf_viewer_core::models::{
         BoundingBox, GlyphPaintPlan, GlyphPaintRegion, LayoutMode, LayoutParagraph, LayoutRole,
         ParagraphEditContext,
@@ -522,5 +524,87 @@ mod persisted_overlay_tests {
             "persisted overlay must carry the graphic marker from the target scene"
         );
         assert!(overlay.graphic_markers[0].contains_object_index(7));
+    }
+
+    /// B3 第二层契约（2026-11-14）：tile 位图由 worker 内独立 wasm 实例渲染，
+    /// 该实例没有主线程的编辑会话（patch 存储是 thread_local）。RENDER_PAGE
+    /// 携带的 patch 快照经 import_persistable_patches 导入后，
+    /// collect_paragraph_render_overlays 必须产出与主线程 apply 路径一致的
+    /// PersistedPageCanvas overlay —— 否则 worker 重绘的瓦片永远画旧字。
+    #[wasm_bindgen_test]
+    fn imported_patches_drive_overlay_collection() {
+        clear_state();
+        let paragraph_id = "p-import-1";
+        let target = make_active_editor_target(paragraph_id);
+        let target_json = serde_json::to_value(&target).expect("target serialise");
+        let patch = PersistableRegionPatch {
+            patch_key: "k-import-1".to_string(),
+            page_index: 0,
+            region_id: paragraph_id.to_string(),
+            original_text: "Page 1".to_string(),
+            new_text: "Imported text".to_string(),
+            source: "paragraph-region".to_string(),
+            snapshot: Some(json!({ "replacementTarget": target_json })),
+            kind: Some("text".to_string()),
+            ..Default::default()
+        };
+
+        let imported = import_persistable_patches(vec![patch]);
+        assert_eq!(imported, 1, "import must report the imported patch count");
+
+        // worker 视角：patch 来自导入而非 apply —— collect 必须同样产出 overlay
+        let plan = make_glyph_plan(0);
+        let overlays = collect_paragraph_render_overlays(&plan, None);
+        let persisted: Vec<&ParagraphRenderOverlay> = overlays
+            .iter()
+            .filter(|o| matches!(o.owner, ParagraphRenderOverlayOwner::PersistedPageCanvas))
+            .collect();
+        assert_eq!(
+            persisted.len(),
+            1,
+            "worker import path must yield the persisted overlay; got {} overlays total",
+            overlays.len()
+        );
+        assert_eq!(
+            persisted[0].draft_text, "Imported text",
+            "overlay draft_text must reflect the imported patch text"
+        );
+        assert!(
+            persisted[0].replaces_source,
+            "imported persisted patch must replace its source text"
+        );
+    }
+
+    /// 全量快照替换语义：import 必须先清旧 patch 集合再导入 ——
+    /// 主线程撤销到无 patch 后，worker 不得残留任何 overlay。
+    #[wasm_bindgen_test]
+    fn import_replaces_previous_state() {
+        clear_state();
+        let target = make_active_editor_target("p-imp-replace");
+        let target_json = serde_json::to_value(&target).expect("target serialise");
+        apply_patch_with_history(PersistableRegionPatch {
+            patch_key: "k-imp-r1".to_string(),
+            page_index: 0,
+            region_id: "p-imp-replace".to_string(),
+            original_text: "Old".to_string(),
+            new_text: "Edited".to_string(),
+            source: "paragraph-region".to_string(),
+            snapshot: Some(json!({ "replacementTarget": target_json })),
+            kind: Some("text".to_string()),
+            ..Default::default()
+        });
+
+        let imported = import_persistable_patches(Vec::new());
+        assert_eq!(imported, 0, "empty snapshot imports nothing");
+
+        let plan = make_glyph_plan(0);
+        let overlays = collect_paragraph_render_overlays(&plan, None);
+        assert!(
+            overlays
+                .iter()
+                .all(|o| !matches!(o.owner, ParagraphRenderOverlayOwner::PersistedPageCanvas)),
+            "no persisted overlay may survive an empty snapshot import; got {:?}",
+            overlays.iter().map(|o| o.owner.clone()).collect::<Vec<_>>()
+        );
     }
 }

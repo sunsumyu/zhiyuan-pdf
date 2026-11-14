@@ -114,6 +114,8 @@ export type RenderWasmApi = {
         maxItems: number,
         dpr: number,
     ) => ProgressiveRenderStep | null;
+    /** B3 layer-2: import the patch snapshot shipped with RENDER_PAGE (worker-side). */
+    importPersistablePatchesJson: (patchesJson: string) => number;
 };
 
 export function createRenderWasmApi(getWasmApi: GetWasmApi): RenderWasmApi {
@@ -222,6 +224,9 @@ export function createRenderWasmApi(getWasmApi: GetWasmApi): RenderWasmApi {
                 viewportWidth,
                 viewportHeight,
             );
+        },
+        importPersistablePatchesJson(patchesJson: string) {
+            return getWasmApi().importPersistablePatchesJson?.(patchesJson) ?? 0;
         },
         updatePageViewport(zoom, dpr, viewportLeft, viewportTop, viewportWidth, viewportHeight) {
             getWasmApi().updatePageViewport?.(

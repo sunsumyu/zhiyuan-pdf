@@ -39,6 +39,10 @@ use pdf_viewer_core::render::frame_outputs::RenderFrameEnvelope;
 use crate::zoom::zoom_controller::read_zoom_state;
 use crate::zoom::zoom_controller::step_zoom_frame_plan as inner_step_zoom_frame_plan;
 use pdf_viewer_core::render::progressive::resolve_progressive_render_policy_request;
+use crate::ui_state_store::{
+    collect_persistable_patches as inner_collect_persistable_patches,
+    import_persistable_patches as inner_import_persistable_patches,
+};
 use pdf_viewer_core::render::zoom::{
     resolve_canvas_css_box as resolve_canvas_css_box_inner, CanvasCssBoxRequest,
 };
@@ -334,4 +338,23 @@ pub fn store_frame_cache_entry(use_viewport_tile: bool, cache_key: String) -> Js
 #[wasm_bindgen(js_name = "resetFrameCache")]
 pub fn reset_frame_cache() {
     inner_reset_frame_cache();
+}
+
+/// B3 第二层（2026-11-14）：瓦片位图由 worker 内独立 wasm 实例渲染，编辑 patch
+/// 存储在本实例 thread_local。主线程在 RENDER_PAGE 前经此导出 patch 全量快照，
+/// worker 经 `importPersistablePatchesJson` 导入后，worker 侧
+/// `collect_paragraph_render_overlays` 才能与主线程产出一致（否则瓦片永远画旧字）。
+#[wasm_bindgen(js_name = "exportPersistablePatchesJson")]
+pub fn export_persistable_patches_json() -> String {
+    serde_json::to_string(&inner_collect_persistable_patches())
+        .unwrap_or_else(|_| "[]".to_string())
+}
+
+/// See `exportPersistablePatchesJson`. 全量快照替换语义（clear + apply，幂等）；
+/// 返回导入的 patch 数量。
+#[wasm_bindgen(js_name = "importPersistablePatchesJson")]
+pub fn import_persistable_patches_json(patches_json: &str) -> usize {
+    let patches: Vec<pdf_viewer_core::persistence::models::PersistableRegionPatch> =
+        serde_json::from_str(patches_json).unwrap_or_default();
+    inner_import_persistable_patches(patches)
 }

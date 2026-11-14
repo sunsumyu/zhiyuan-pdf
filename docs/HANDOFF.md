@@ -22,16 +22,14 @@
   标题）/ tsc+vite / e2e:build / 实机 CDP 复验（拖拽 scrollTop 0→200、cursor
   grabbing 判据翻转）/ E2E editor_bugs **7/7**。
 - **未决（下一循环）**：
-  - **B3（高）文本编辑提交后文档视图永不更新 — 已修第一层，第二层待办**：
-    [CHAIN]+逐 canvas+瓦片导出实证——commit/patch 持久化/revision bump/main 重绘全部
-    正常；病灶 = ①tile 层无 documentMutation 唤醒（**已修**：`refreshDocument` 尾部
-    `notifyTilesAfterMutation` → `tileLayer.notifyViewportChanged`，契约
-    `document_mutation_tile_wake_contract` 前红 2 → 后绿）；②**worker 位图渲染无
-    patch**：瓦片由 worker 内独立 wasm 实例渲染（`renderPageOffscreen`），patch 存于
-    主线程 wasm thread_local 不跨实例，RENDER_PAGE 只传原始 model/paintPlan →
-    重绘瓦片仍旧字（同 key 同位置样式不变）。**视觉仍未修复**——下一循环按
-    postmortem 方案 A/B（worker overlays 传递 或 patch 下沉 paint plan）收口。
-    复现与判据见 `docs/bug-postmortems/2026-11-14-hand-tool-pan-dead-on-real-input.md`。
+  - **B3（高）文本编辑提交后文档视图永不更新 — 两层全部修复（同日）**：
+    ①tile 唤醒（`notifyTilesAfterMutation`，契约 `document_mutation_tile_wake_contract`）；
+    ②worker patch 传递（`exportPersistablePatchesJson`/`importPersistablePatchesJson`
+    + RENDER_PAGE 携带 `patchesJson`，worker 幂等导入后走同一 progressive overlay 链；
+    契约 `imported_patches_drive_overlay_collection` 等，wasm-pack 33/33）。**实机
+    判据达成**：编辑提交后瓦片含 patch 后文本、旧字零残留、可见文本与 textarea 值
+    一致。残留（新观察）：长文本溢出单行段落高度（P2）；连续合成键部分生效（B4
+    细化，物理键盘 repeat 待复验）。详见同日 postmortem §B3。
   - **B2（中）** 重复 `openPdfFile` 触发 `WASM not initialized yet` error
     （`isTextEditEnabled → syncTextEditButton`），打开第二个文件场景。
   - **B4（低）** 编辑器 textarea 内 Ctrl+A 全选不生效；**B5（低）** Highlight 模式

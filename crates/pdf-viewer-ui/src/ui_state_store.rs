@@ -100,6 +100,28 @@ pub fn clear_persistable_patches(clear_history: bool) {
     }
 }
 
+/// Worker wasm 实例没有主线程的编辑会话（本存储是 thread_local）；瓦片位图由
+/// worker 内的独立 wasm 实例渲染，RENDER_PAGE 携带的 patch 全量快照经此导入，
+/// 使 worker 的 `collect_paragraph_render_overlays` 与主线程 apply 路径产出一致，
+/// 否则 worker 重绘的瓦片永远画编辑前的旧字（B3 第二层，2026-11-14）。
+///
+/// 语义：全量快照替换（clear + apply，幂等）；不触碰 undo/redo 历史、
+/// 不 bump patch_revision（worker 侧无这些消费者）。
+pub fn import_persistable_patches(patches: Vec<PersistableRegionPatch>) -> usize {
+    let mut state = read_patch_state().write().unwrap();
+    state.paragraph_texts.clear();
+    state.paragraph_snapshots.clear();
+    state.paragraph_patches.clear();
+    state.paragraph_replacement_targets.clear();
+    state.field_group_texts.clear();
+    state.field_group_snapshots.clear();
+    state.field_group_patches.clear();
+    for patch in &patches {
+        apply_patch_maps(&mut state, patch);
+    }
+    patches.len()
+}
+
 pub fn can_undo() -> bool {
     read_patch_state()
         .read()

@@ -1208,6 +1208,10 @@ export async function renderTileRegion(params: TileRegionRenderParams): Promise<
         isSamePage,
         modelJson: isSamePage ? undefined : JSON.stringify(bundle.model),
         paintPlanJson: isSamePage ? undefined : JSON.stringify(bundle.paintPlan),
+        // B3 layer-2: ship the main-thread patch snapshot with every tile render so
+        // the worker wasm instance (which owns no editor session) renders tiles from
+        // the mutated document instead of the raw one. Idempotent full replace.
+        patchesJson: getWasmApi().exportPersistablePatchesJson?.() ?? '[]',
         zoom: params.zoom,
         dpr: params.dpr,
         viewportLeft: params.regionLeft,
