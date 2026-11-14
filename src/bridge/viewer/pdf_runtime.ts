@@ -188,6 +188,10 @@ export function createPdfViewerRuntime(): PdfViewerRuntime {
             framePlanAdapter.buildRenderRequest(readZoomState().targetZoom, reason ?? 'documentMutation'),
         renderScheduledFrame: (frame) => renderFlow.renderScheduledFrame(frame),
         invalidateRenderCache: () => invalidateVectorRenderCache(),
+        // B3 (2026-11-14): the tile layer's revision-based invalidation only runs in its
+        // passive tick — without this wake the stale tiles above the main canvas keep
+        // masking every mutation frame forever.
+        notifyTilesAfterMutation: () => tileLayer.notifyViewportChanged(),
         syncViewerState: () => {
             resumeAiController.syncViewerState();
             void annotationController?.refresh();

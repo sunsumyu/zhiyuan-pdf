@@ -67,12 +67,6 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
 
 ## 同会话其他发现（未在本循环修复）
 
-- **B3（高）文本编辑提交后文档视图永不更新**：编辑内容滞留会话草稿（重进可见），
-  任何重绘路径（commit 后 / 翻页往返）均绘旧文本。取证指向 `commitResult.data.changed`
-  为假 → `renderCurrentPage('default')`。Rust 侧头号嫌疑：
-  `editor_controller.rs::patch_is_noop` 的 `new_text == original_text` 误判
-  （`sync_editor_input` 先行同步可能污染 `original_text` 取值源）。运行日志无
-  chain-trace 输出，实锤需复跑加探针。**下一循环修复。**
 - **B2（中）** 重复 `openPdfFile`（打开第二个文件）触发
   `WASM not initialized yet` console error + 未捕获 Promise 异常
   （`isTextEditEnabled → syncTextEditButton`）。文档最终渲染正常，属初始化时序脆弱。
@@ -80,6 +74,50 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
   等价；同法在页码输入框正常）。疑与编辑器 keydown 处理/`suppressNativeInput` 相关。
 - **B5（低）** Highlight 模式状态栏显示 "Drawing tool coming soon."（文案错位）。
 - **T8** 批注（comment）模式无 GUI 入口（按钮/右键均无），无法黑盒测试。
+- **运维**：CDP `Page.bringToFront` 触发 tao 0.35.0 event loop panic
+  （`cannot move state from Destroyed`）致应用崩溃——取证工具链副作用，勿对
+  Tauri 窗口使用；置前改用 Win32 `SetForegroundWindow`。
+
+## B3（高）文本编辑提交后文档视图永不更新 — 2026-11-14（续）第一层修复，第二层待办
+
+### 取证链（[CHAIN] + 逐 canvas 像素 + tile 层铁证）
+
+1. **commit 全部成功**：`[CHAIN] commit.noop-check noop=false textUnchanged=false →
+   commit.build ok=true origLen=6 newLen=14 → patch.apply → commit.persist
+   totalPatches=1`——早期"patch_is_noop 误判"嫌疑**排除**。
+2. **documentMutation 刷新执行**：`[EDIT] refresh.begin → refresh.frame revision=1 →
+   refresh.done`，main canvas 重绘出含新文本的帧（逐 canvas 导出实证）。
+3. **tile 层（pdf-tile-layer）零动作**：DOM 序在 main canvas 之上的旧瓦片
+   （内容=完整旧字，逐 canvas 导出实证）持续遮蔽一切重绘。tile 的 revision 失效
+   检查运行在被动的 `tick()` 里，只有滚动/resize/zoom 手势会唤醒——
+   **documentMutation 路径没有任何 tile 唤醒点**。
+4. **第一层修复（本循环，已验证）**：`refreshDocument` 完成后唤醒 tile 层
+   （`notifyTilesAfterMutation` dep → `tileLayer.notifyViewportChanged`）。
+   红灯契约 `document_mutation_tile_wake_contract.test.ts`（前红 2 → 后绿 2/2）。
+5. **第二层根因（实机复验仍旧字后定位）**：唤醒后 tick 清瓦片并重排，
+   但 tile 位图由 **worker 内独立 wasm 实例**渲染（`vector_worker.ts` →
+   `wasm.renderPageOffscreen`，`createRenderWasmApi` 新实例）——编辑 patch 存储
+   在主线程 wasm 的 thread_local，**worker 实例没有 patch 状态**；RENDER_PAGE
+   消息只传 `modelJson/paintPlanJson`（原始文档），而 patch 的 suppress+overlay
+   机制（`collect_paragraph_render_overlays`）只存在于主线程 progressive 渲染链
+   （`progressive_workflow.rs`）。→ 瓦片重绘出的位图仍是旧字，同 key 同位置
+   样式不变，视觉永不更新。
+
+### 剩余修复方向（下一循环，需架构决策）
+
+- 方案 A：RENDER_PAGE 消息携带主线程收集的 overlays（`collect_paragraph_render_overlays`
+  结果序列化），worker 渲染时应用 suppress+overlay——worker 协议扩展 + `render_page`
+  支持外部注入 overlays。
+- 方案 B：patch 应用下沉到 paint plan 构建层（bundle 重建时产出含 patch 的 plan），
+  主/worker 渲染自然一致——改动面更大但消除双路径分歧。
+- 判据：真实输入下编辑提交 → 截图新字上屏；瓦片 canvas 内容含新文本。
+
+### 经验（B3 补充）
+
+- **同一视觉表面存在两条渲染路径（主线程帧 / worker 瓦片）时，patch 类
+  "会话外状态"必须显式跨实例传递**——thread_local 单例在多 wasm 实例下是陷阱。
+- `invalidateVectorRenderCache` 失效了 main canvas 体系全部缓存却漏了 tile 层——
+  "缓存失效清单"应与渲染路径清单对账。
 
 ## 经验
 

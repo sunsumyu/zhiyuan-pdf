@@ -22,15 +22,22 @@
   标题）/ tsc+vite / e2e:build / 实机 CDP 复验（拖拽 scrollTop 0→200、cursor
   grabbing 判据翻转）/ E2E editor_bugs **7/7**。
 - **未决（下一循环）**：
-  - **B3（高）文本编辑提交后文档视图永不更新**：草稿滞留会话（重进可见编辑文本），
-    commit 后与翻页往返重绘均绘旧文本。取证指向 `commitResult.data.changed` 为假 →
-    `renderCurrentPage('default')`；Rust 头号嫌疑 `editor_controller.rs::patch_is_noop`
-    的 `new_text == original_text` 被 `sync_editor_input` 先行同步污染。实锤需复跑加
-    chain-trace 探针。复现：CDP 真实输入双击段落 → insertText → 外部点击提交。
+  - **B3（高）文本编辑提交后文档视图永不更新 — 已修第一层，第二层待办**：
+    [CHAIN]+逐 canvas+瓦片导出实证——commit/patch 持久化/revision bump/main 重绘全部
+    正常；病灶 = ①tile 层无 documentMutation 唤醒（**已修**：`refreshDocument` 尾部
+    `notifyTilesAfterMutation` → `tileLayer.notifyViewportChanged`，契约
+    `document_mutation_tile_wake_contract` 前红 2 → 后绿）；②**worker 位图渲染无
+    patch**：瓦片由 worker 内独立 wasm 实例渲染（`renderPageOffscreen`），patch 存于
+    主线程 wasm thread_local 不跨实例，RENDER_PAGE 只传原始 model/paintPlan →
+    重绘瓦片仍旧字（同 key 同位置样式不变）。**视觉仍未修复**——下一循环按
+    postmortem 方案 A/B（worker overlays 传递 或 patch 下沉 paint plan）收口。
+    复现与判据见 `docs/bug-postmortems/2026-11-14-hand-tool-pan-dead-on-real-input.md`。
   - **B2（中）** 重复 `openPdfFile` 触发 `WASM not initialized yet` error
     （`isTextEditEnabled → syncTextEditButton`），打开第二个文件场景。
   - **B4（低）** 编辑器 textarea 内 Ctrl+A 全选不生效；**B5（低）** Highlight 模式
     状态栏显示 "Drawing tool coming soon."（文案错位）。
+  - **运维**：CDP `Page.bringToFront` 会使 tao 0.35.0 event loop panic 崩溃，
+    取证置前改用 Win32 `SetForegroundWindow`。
 - **经验**：合成事件 E2E 绕过 pointer→mouse 兼容管线；核心交互（拖拽/点击提交）需要
   一条 CDP 真实输入冒烟通道。证据截图 `gui-test-screenshots/`（18 张，用完可删）。
 - **工作区外部改动**：rag-ingest 在制品（`Cargo.*`、`core/src/lib.rs`、`rag/`、

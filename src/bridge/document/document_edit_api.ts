@@ -50,6 +50,8 @@ type DocumentEditApiDeps = {
     buildRenderRequest: (reason?: RenderReason) => Record<string, number | string | boolean>;
     renderScheduledFrame: (frame: RustRenderFrame | null) => Promise<void>;
     invalidateRenderCache: () => void;
+    /** 文档变更刷新完成后唤醒 tile 层（其 revision 失效检查是被动的，见 B3 postmortem 2026-11-14） */
+    notifyTilesAfterMutation?: () => void;
     syncViewerState?: () => void;
 };
 
@@ -118,6 +120,7 @@ export function createDocumentEditApi(deps: DocumentEditApiDeps): DocumentEditAp
             frame,
         });
         await deps.renderScheduledFrame(frame ?? null);
+        deps.notifyTilesAfterMutation?.();
         deps.syncViewerState?.();
         logEditApi('refresh.done', {
             source,
