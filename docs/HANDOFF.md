@@ -39,7 +39,9 @@
     （含 30ms 按住 repeat 模拟）；焦点全程稳定（排除）。剩余嫌疑 =
     EditorSession 状态机迁移窗口拒绝 applyCommand；修复需动 openEditor 初始化
     时序，挂账。真实影响 P3（双击→打字典型间隔 200-400ms > 窗口）。
-    **B5（低）** Highlight 模式状态栏显示 "Drawing tool coming soon."（文案错位）。
+    **B5（低）— 已证伪结案（同日）**："Drawing tool coming soon." 是 Draw 占位按钮
+    的 2.5s 临时文案，此前截图落在轮转残留窗口内；单独 Highlight 模式状态栏正常
+    （显示文件路径）。非缺陷。
   - **运维**：CDP `Page.bringToFront` 会使 tao 0.35.0 event loop panic 崩溃，
     取证置前改用 Win32 `SetForegroundWindow`。
 - **经验**：合成事件 E2E 绕过 pointer→mouse 兼容管线；核心交互（拖拽/点击提交）需要

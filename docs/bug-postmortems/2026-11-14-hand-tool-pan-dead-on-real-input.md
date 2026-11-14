@@ -84,7 +84,10 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
   `applyCommand` 被 EditorSession 状态机 guard 拒绝（迁移窗口）——修复需动
   openEditor 初始化时序，挂账待决策。真实用户影响边缘：双击→打字典型间隔
   200-400ms > 窗口，仅极快首键可能丢 1-2 字符（P3）。
-- **B5（低）** Highlight 模式状态栏显示 "Drawing tool coming soon."（文案错位）。
+- **B5（低）— 同日证伪结案**：单独进入 Highlight 模式（不碰 Draw）3 秒后状态栏
+  显示正常文件路径。"Drawing tool coming soon." 是 Draw 占位按钮点击后的 2.5s
+  临时文案（`main.ts`），此前截图恰落在 T5 轮转（Draw→Highlight）的残留窗口内
+  ——测试时序误读，非缺陷。
 - **T8** 批注（comment）模式无 GUI 入口（按钮/右键均无），无法黑盒测试。
 - **运维**：CDP `Page.bringToFront` 触发 tao 0.35.0 event loop panic
   （`cannot move state from Destroyed`）致应用崩溃——取证工具链副作用，勿对
