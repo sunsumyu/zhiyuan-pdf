@@ -135,12 +135,19 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
   （`b3layer2_clean_commit.png`）。门禁：wasm-pack 33 / vitest 339 / wasm32 clippy
   0 warning / E2E editor_bugs 7/7。
 
-### 残留（新观察，未修）
+### 残留（长文本溢出，11-15 取证收口——布局引擎级，挂账待立项）
 
-- **长文本溢出**：编辑后文本超出原段落单行高度时，overlay 按宽度折行但绘制区域
-  不扩展，行溢出压到下方对象（如红矩形）上——段落高度扩展待办（P2）。
-- **B4 细化**：连续快速合成键（Ctrl+A / 连发 Backspace）仅部分生效；物理键盘
-  repeat（isTrusted 独立事件）待复验归因（编辑器 keydown/suppress 交互）。
+- **精确定性（逐 canvas 导出实证）**：编辑文本与原布局失配时，overlay 渲染破碎——
+  ①draft 以**不折行单行**绘制（121 字符溢出页面右缘被 canvas 裁剪）；
+  ②旧字 suppress 不完整（"Pag"/"e 1" 片段残留）；
+  ③白遮罩（text_clear_bbox）区域与新文本失配。
+  此前"提交后折行正常"的观察实为"新字单行 + 旧字残留片段"的巧合。
+  **注意**：editor canvas 是 caret-only 层（visual.rs 注释），draft 由页面 canvas
+  overlay（draw_editor_paragraph 同一 glyph 链）绘制——缺陷在该绘制链的布局
+  子系统对失配文本的处理，修复 = overlay 文本布局的折行/行高扩展/清除区重构，
+  **需立项设计（产品语义：段落高度扩展 vs 重排 vs 裁剪）**，非最小修复可覆盖。
+- **正面结论**：B3 两层修复后，编辑中 draft 在 main canvas 的绘制链已工作
+  （draw-overlay 实测出图），残留纯为布局破碎。
 
 ### 经验（B3 补充）
 

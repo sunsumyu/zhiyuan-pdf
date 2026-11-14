@@ -28,8 +28,10 @@
     + RENDER_PAGE 携带 `patchesJson`，worker 幂等导入后走同一 progressive overlay 链；
     契约 `imported_patches_drive_overlay_collection` 等，wasm-pack 33/33）。**实机
     判据达成**：编辑提交后瓦片含 patch 后文本、旧字零残留、可见文本与 textarea 值
-    一致。残留（新观察）：长文本溢出单行段落高度（P2）；连续合成键部分生效（B4
-    细化，物理键盘 repeat 待复验）。详见同日 postmortem §B3。
+    一致。残留（11-15 取证收口）：**长文本溢出 = overlay 布局引擎级**（draft 单行
+    不折行溢出 + 旧字片段残留 + 清除区失配，逐 canvas 实证；需立项设计布局
+    语义，非最小修复）；B4 打开窗口丢键（状态机 guard 嫌疑，P3 挂账）。
+    详见同日 postmortem §B3 与 §残留。
   - **B2（中）— 已修（同日）**：readError 重新定性为启动期 wasm init 窗口竞争
     （非重复装载；高负载下必现）。`editor/api.ts::readLegacySnapshot` 窗口内返回
     null（对齐 viewer_session.read fallback 先例），契约
