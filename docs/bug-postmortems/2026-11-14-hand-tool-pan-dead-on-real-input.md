@@ -76,8 +76,14 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
   `editor/api.ts::readLegacySnapshot` 在 init 窗口返回 null（"编辑未启用"语义，
   全部调用方已防御 null；对齐 viewer_session.read fallback 先例）。契约
   `editor_snapshot_init_window_contract`（前红 1/2 → 后绿 2/2）。
-- **B4（低）** 编辑器 textarea 内 Ctrl+A 全选不生效（CDP 键事件 isTrusted，与物理键盘
-  等价；同法在页码输入框正常）。疑与编辑器 keydown 处理/`suppressNativeInput` 相关。
+- **B4（低）— 同日归因收口（未修，挂账）**：CDP 精确实验定位——**打开编辑器后的
+  初始化窗口（实测 <300ms）内的 keydown 丢失**（dblClick 后立即 10 连发 Backspace
+  只删 4；窗口关闭后任何节奏 5/5、单发 1/1 全生效；30ms 间隔模拟按住 repeat 也
+  5/5）。**焦点假说排除**（窗口内 30×10ms 轮询 activeElement 全程 textarea）。
+  Ctrl+A 失效同属此窗口（dblClick 后立即派发）。剩余嫌疑：窗口内
+  `applyCommand` 被 EditorSession 状态机 guard 拒绝（迁移窗口）——修复需动
+  openEditor 初始化时序，挂账待决策。真实用户影响边缘：双击→打字典型间隔
+  200-400ms > 窗口，仅极快首键可能丢 1-2 字符（P3）。
 - **B5（低）** Highlight 模式状态栏显示 "Drawing tool coming soon."（文案错位）。
 - **T8** 批注（comment）模式无 GUI 入口（按钮/右键均无），无法黑盒测试。
 - **运维**：CDP `Page.bringToFront` 触发 tao 0.35.0 event loop panic

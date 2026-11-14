@@ -34,8 +34,12 @@
     （非重复装载；高负载下必现）。`editor/api.ts::readLegacySnapshot` 窗口内返回
     null（对齐 viewer_session.read fallback 先例），契约
     `editor_snapshot_init_window_contract`（前红 1/2 → 后绿 2/2）。
-  - **B4（低）** 编辑器 textarea 内 Ctrl+A 全选不生效；**B5（低）** Highlight 模式
-    状态栏显示 "Drawing tool coming soon."（文案错位）。
+  - **B4（低）— 已归因（同日，未修挂账）**：丢失锁定在打开编辑器后的初始化窗口
+    （<300ms）：窗口内 keydown 被吞（10 连发删 4），窗口外任何节奏 100% 生效
+    （含 30ms 按住 repeat 模拟）；焦点全程稳定（排除）。剩余嫌疑 =
+    EditorSession 状态机迁移窗口拒绝 applyCommand；修复需动 openEditor 初始化
+    时序，挂账。真实影响 P3（双击→打字典型间隔 200-400ms > 窗口）。
+    **B5（低）** Highlight 模式状态栏显示 "Drawing tool coming soon."（文案错位）。
   - **运维**：CDP `Page.bringToFront` 会使 tao 0.35.0 event loop panic 崩溃，
     取证置前改用 Win32 `SetForegroundWindow`。
 - **经验**：合成事件 E2E 绕过 pointer→mouse 兼容管线；核心交互（拖拽/点击提交）需要
