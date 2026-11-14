@@ -30,8 +30,10 @@
     判据达成**：编辑提交后瓦片含 patch 后文本、旧字零残留、可见文本与 textarea 值
     一致。残留（新观察）：长文本溢出单行段落高度（P2）；连续合成键部分生效（B4
     细化，物理键盘 repeat 待复验）。详见同日 postmortem §B3。
-  - **B2（中）** 重复 `openPdfFile` 触发 `WASM not initialized yet` error
-    （`isTextEditEnabled → syncTextEditButton`），打开第二个文件场景。
+  - **B2（中）— 已修（同日）**：readError 重新定性为启动期 wasm init 窗口竞争
+    （非重复装载；高负载下必现）。`editor/api.ts::readLegacySnapshot` 窗口内返回
+    null（对齐 viewer_session.read fallback 先例），契约
+    `editor_snapshot_init_window_contract`（前红 1/2 → 后绿 2/2）。
   - **B4（低）** 编辑器 textarea 内 Ctrl+A 全选不生效；**B5（低）** Highlight 模式
     状态栏显示 "Drawing tool coming soon."（文案错位）。
   - **运维**：CDP `Page.bringToFront` 会使 tao 0.35.0 event loop panic 崩溃，

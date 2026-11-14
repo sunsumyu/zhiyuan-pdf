@@ -1,4 +1,5 @@
 import { getWasmApi } from '../shared/wasm_loader';
+import { emitPdfDiagnostic } from '../shared/diagnostics';
 import type { EditorSession } from '../../../crates/pdf-viewer-ui/pkg/pdf_viewer_ui';
 import type {
     EditorResponse,
@@ -96,7 +97,18 @@ export function setEditMode(enabled: boolean): EditorResponse<SetEditModeResult>
 }
 
 export function readLegacySnapshot(displayZoom: number): LegacySnapshot | null {
-    return getSession()?.readLegacySnapshot(displayZoom) ?? null;
+    try {
+        return getSession()?.readLegacySnapshot(displayZoom) ?? null;
+    } catch (err) {
+        // B2 (2026-11-14): main.ts deliberately runs wasm init in the background
+        // without blocking the UI; the startup sync chain (syncTextEditButton →
+        // isTextEditEnabled → here) can land inside the init window. Treat the
+        // window as "no editor session" (null, the shape every caller already
+        // defends) instead of throwing an uncaught rejection — same fallback
+        // precedent as viewer_session.read().
+        emitPdfDiagnostic('editor', 'snapshot-during-init-window', {}, { level: 'DEBUG' });
+        return null;
+    }
 }
 
 export function paintCanvas(

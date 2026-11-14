@@ -67,9 +67,15 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
 
 ## 同会话其他发现（未在本循环修复）
 
-- **B2（中）** 重复 `openPdfFile`（打开第二个文件）触发
-  `WASM not initialized yet` console error + 未捕获 Promise 异常
-  （`isTextEditEnabled → syncTextEditButton`）。文档最终渲染正常，属初始化时序脆弱。
+- **B2（中）— 同日修复**：~~"重复 openPdfFile 触发"~~ 取证重新定性：readError 是
+  **启动期 wasm init 窗口**的历史日志（高负载下 init 变慢时 UI 同步链抢先读取），
+  与"第二次装载"无关（复跑两次装载零错误）。真身 = `main.ts` 有意后台并行 init，
+  但 `renderCurrentPage → syncTextEditButton → isTextEditEnabled →
+  readLegacySnapshot → getSession → getWasmApi` 链无容错 → Uncaught (in promise)；
+  `viewer_session.read` 同窗口竞争但有 catch（readError 日志）。**修复**：
+  `editor/api.ts::readLegacySnapshot` 在 init 窗口返回 null（"编辑未启用"语义，
+  全部调用方已防御 null；对齐 viewer_session.read fallback 先例）。契约
+  `editor_snapshot_init_window_contract`（前红 1/2 → 后绿 2/2）。
 - **B4（低）** 编辑器 textarea 内 Ctrl+A 全选不生效（CDP 键事件 isTrusted，与物理键盘
   等价；同法在页码输入框正常）。疑与编辑器 keydown 处理/`suppressNativeInput` 相关。
 - **B5（低）** Highlight 模式状态栏显示 "Drawing tool coming soon."（文案错位）。
