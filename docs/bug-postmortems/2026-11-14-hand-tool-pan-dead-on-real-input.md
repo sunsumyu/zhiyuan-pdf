@@ -76,14 +76,13 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
   `editor/api.ts::readLegacySnapshot` 在 init 窗口返回 null（"编辑未启用"语义，
   全部调用方已防御 null；对齐 viewer_session.read fallback 先例）。契约
   `editor_snapshot_init_window_contract`（前红 1/2 → 后绿 2/2）。
-- **B4（低）— 同日归因收口（未修，挂账）**：CDP 精确实验定位——**打开编辑器后的
-  初始化窗口（实测 <300ms）内的 keydown 丢失**（dblClick 后立即 10 连发 Backspace
-  只删 4；窗口关闭后任何节奏 5/5、单发 1/1 全生效；30ms 间隔模拟按住 repeat 也
-  5/5）。**焦点假说排除**（窗口内 30×10ms 轮询 activeElement 全程 textarea）。
-  Ctrl+A 失效同属此窗口（dblClick 后立即派发）。剩余嫌疑：窗口内
-  `applyCommand` 被 EditorSession 状态机 guard 拒绝（迁移窗口）——修复需动
-  openEditor 初始化时序，挂账待决策。真实用户影响边缘：双击→打字典型间隔
-  200-400ms > 窗口，仅极快首键可能丢 1-2 字符（P3）。
+- **B4（低）— 11-15 精确实验最终定性：非用户可达缺陷，结案不修**。
+  逐步排除：①焦点（30×10ms 轮询全程 textarea）✗；②打开初始化窗口（150ms+ 任意
+  时点单发 5/5、真 0 延时单发 3/3 全生效）✗；③按键节奏（30ms 间隔模拟 OS key
+  repeat 5/5）✗。**唯一复现形态 = CDP 连续 dispatch 的 <10ms 间隔 keydown**
+  （10 连发删 4）——OS 物理键盘 repeat ~25-30ms/次 远慢于该阈值，**用户输入形态
+  不可达**。Ctrl+A 失效同属该形态（合成连发节奏）。结论：测试工具输入边缘情况，
+  产品无需修复；后续 CDP 冒烟若需连续删除，键间加 ≥30ms 间隔即可规避。
 - **B5（低）— 同日证伪结案**：单独进入 Highlight 模式（不碰 Draw）3 秒后状态栏
   显示正常文件路径。"Drawing tool coming soon." 是 Draw 占位按钮点击后的 2.5s
   临时文案（`main.ts`），此前截图恰落在 T5 轮转（Draw→Highlight）的残留窗口内

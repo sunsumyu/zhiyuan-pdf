@@ -36,11 +36,10 @@
     （非重复装载；高负载下必现）。`editor/api.ts::readLegacySnapshot` 窗口内返回
     null（对齐 viewer_session.read fallback 先例），契约
     `editor_snapshot_init_window_contract`（前红 1/2 → 后绿 2/2）。
-  - **B4（低）— 已归因（同日，未修挂账）**：丢失锁定在打开编辑器后的初始化窗口
-    （<300ms）：窗口内 keydown 被吞（10 连发删 4），窗口外任何节奏 100% 生效
-    （含 30ms 按住 repeat 模拟）；焦点全程稳定（排除）。剩余嫌疑 =
-    EditorSession 状态机迁移窗口拒绝 applyCommand；修复需动 openEditor 初始化
-    时序，挂账。真实影响 P3（双击→打字典型间隔 200-400ms > 窗口）。
+  - **B4（低）— 11-15 最终定性：非用户可达缺陷，结案不修**。逐步排除焦点/
+    打开窗口/按键节奏后，唯一复现形态 = CDP <10ms 间隔连续 keydown（10 连发删
+    4）；OS 物理键盘 repeat ~25-30ms/次 不可达。CDP 冒烟连续删除需 ≥30ms 键间
+    间隔。
     **B5（低）— 已证伪结案（同日）**："Drawing tool coming soon." 是 Draw 占位按钮
     的 2.5s 临时文案，此前截图落在轮转残留窗口内；单独 Highlight 模式状态栏正常
     （显示文件路径）。非缺陷。
