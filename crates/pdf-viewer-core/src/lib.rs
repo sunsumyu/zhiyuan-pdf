@@ -6,6 +6,7 @@ pub mod geometry;
 pub mod history;
 pub mod models;
 pub mod persistence;
+pub mod rag;
 pub mod render;
 pub mod text;
 pub mod typography;

@@ -2,6 +2,7 @@
 members = [
     "crates/pdf-viewer-core",
     "crates/pdf-viewer-ui",
+    "crates/rag-ingest",
     "src-tauri"
 ]
 default-members = [

@@ -4,6 +4,21 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-17 — rag-ingest 线收口：ADR-0043 在制品门禁全绿并同批入库
+
+- **门禁全绿**：`cargo test -p pdf-viewer-core` **289**（含 rag::chunker 5 契约）/
+  `cargo test -p rag-ingest` **6/6** / clippy core native+wasm32 与 rag-ingest **0
+  warning**（注：`-p pdf-viewer-ui` 的 native clippy 60 错为既有状态——ui crate
+  本为 wasm-only 目标，与本线无关）。
+- **端到端冒烟（ADR-0043 判据全中）**：sample.pdf → 1 chunk；multipage.pdf →
+  4 chunks；query "page 3" → top1 score 0.7778 内容 "Page 3"（page=2 为 0-based）。
+- **Cargo 洁癖核对**：lock 仅增 rag-ingest 一条（anyhow 为既有传递依赖），
+  workspace 成员 +1 行，与 ADR 一致。
+- **同批入库**：`crates/pdf-viewer-core/src/rag/`（chunker）+ `lib.rs` 挂载 +
+  `crates/rag-ingest/`（extract→chunk→embed→store→query 五段）+ Cargo.* +
+  ADR-0043。后续（ADR 已列）：structured 路径喂 build_page_region_context 启用
+  标题检测 / ANN / 真实 embedding。
+
 ## 会话 2026-11-14 — GUI 实机测试（CDP 真实输入）发现真实输入盲区 + 抓手拖拽失效修复
 
 - **立项**：用户「继续点击应用进行功能测试」。方法升级：CDP Input 域真实注入
