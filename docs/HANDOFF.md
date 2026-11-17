@@ -4,6 +4,19 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-18 — rag structured 路径落地：标题检测启用（ADR-0043 Addendum）
+
+- **取证修正**：`build_page_region_context` 的输入生产链在 src-tauri 应用层
+  （`native_page_from_vector_model` ← `resolve_display_list`）——core/rag-ingest
+  不可直达，原"接输出即可"预估低估为立项级；改走**轻量替代**：rag-ingest 自建
+  内容流迷你解释器（`interpret_page_ops` + `group_runs_into_regions`，Tf/Tj/TJ/
+  Td/TD/Tm/T*，忽略 Tm 缩放与字距——标题检测只需相对字号），`extract_pages_rich`
+  为主路径、内容流无文本回退贫路径。
+- **契约**：3 例（前红=编译失败 → 后绿）；**门禁**：rag-ingest **9/9**、clippy
+  **0 warning**（贫路径导出 `extract_pages` 随切换删除，`build_page` 保留为
+  fallback）；**冒烟**：multipage.pdf 4 chunks **fontSize=32.0**（真实 Tf，非
+  neutral 10.0）、isHeading=false（同字号语义正确）。ADR-0043 Addendum 同批。
+
 ## 会话 2026-11-17 — rag-ingest 线收口：ADR-0043 在制品门禁全绿并同批入库
 
 - **门禁全绿**：`cargo test -p pdf-viewer-core` **289**（含 rag::chunker 5 契约）/

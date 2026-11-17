@@ -88,6 +88,24 @@ Accepted
 - 输入模型：`crates/pdf-viewer-core/src/document/page_region_models.rs`
   （`PageRegionContextOutput`）。
 - 边界铁律：AGENTS.md §二（三层边界）、§〇.3（契约先行）、§〇.4（知识入库）。
-- 后续（未做）：把 `extract.rs` 接 `build_page_region_context` 以启用标题检测；
-  存储层换 ANN；接真实 embedding 与问答拼 prompt（复用 `resume_ai_client` 的
-  key 管理）。
+- 后续（未做）：存储层换 ANN；接真实 embedding 与问答拼 prompt（复用 `resume_ai_client` 的 key 管理）。
+
+
+## Addendum 2026-11-18 — 结构化路径落地（标题检测启用）
+
+- **取证修正**：`build_page_region_context` 的输入 `NativePageModel` 的生产链在
+  **src-tauri 应用层**（`native_page_from_vector_model(NativeVectorPageModel)` ←
+  `resolve_display_list` 内容流解释）——core/rag-ingest 不可直达，原"接输出即可"
+  的预估低估为立项级。
+- **落地方案（轻量替代）**：rag-ingest 自建**内容流迷你解释器**
+  （`interpret_page_ops`：Tf 字号 / Td TD Tm T* 定位 / Tj TJ ' " 文本；忽略 Tm
+  缩放与字距——标题检测只需同文档相对字号）+ `group_runs_into_regions`
+  （y 降序排版、字号变化必分段、行距 <1.8×字号 连续），坐标维持 Default 与
+  贫路径一致（命中映射暂不依赖 rich bbox）。`extract_pages_rich` 为主路径，
+  内容流无文本时回退贫路径（`build_page` 保留）。
+- **契约**：`interpret_page_ops_recovers_font_sizes` /
+  `rich_regions_carry_real_font_sizes` / `rich_path_enables_heading_detection_end_to_end`
+  （前红=编译失败，后绿）；**冒烟**：multipage.pdf 4 chunks fontSize=32.0（真实
+  Tf，非 neutral 10.0）、isHeading=false（同字号无标题，语义正确）。
+- **门禁**：rag-ingest 9/9、clippy 0 warning（`extract_pages` 贫路径导出随切换
+  删除——其 `build_page`/`split_paragraphs` 保留为 rich 的 fallback）。

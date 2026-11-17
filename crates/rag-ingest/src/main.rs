@@ -67,8 +67,8 @@ fn cmd_ingest(args: &[String]) -> Result<()> {
         .transpose()?
         .unwrap_or(256);
 
-    println!("[1/4] extracting {pdf}");
-    let pages = extract::extract_pages(pdf)?;
+    println!("[1/4] extracting {pdf} (style-aware: content-stream font sizes)");
+    let pages = extract::extract_pages_rich(pdf)?;
     println!("      {} page(s)", pages.len());
 
     println!("[2/4] chunking (max_chars={max_chars})");
