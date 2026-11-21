@@ -4,6 +4,23 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-22 — 真实输入冒烟通道落地（postmortem 2026-11-14 方法论欠账清偿）
+
+- **`tests/real-input/smoke.mjs` + `npm run e2e:real`**：零依赖（Node stdlib）CDP
+  Input 域通道——自启应用（自选空闲端口）、`openPdfFile` 装载夹具、真实注入
+  （isTrusted）两个最脆弱交互、断言后自清理（180s watchdog + kill）。**堵住
+  B1/B3 暴露的合成事件盲区**，此后 Rust 改动后跑 `wasm:pdf-viewer-ui` +
+  `e2e:build` + 本通道即成完整回归前置。
+- **S1 抓手真实拖拽**（B1 回归哨兵）：按下时 cursor 必须 `grabbing`（B1 的
+  决定性判据）、拖拽 scrollTop 必须位移；**S2 提交重绘**（B3 回归哨兵）：
+  编辑中 draft 必须上页面 canvas、提交后 main canvas 哈希必须变化、重进编辑
+  draft 必须还在；**全程守卫**：uncaught exception 与 console error 均为零容忍。
+- **两跑全绿**（scrollTop 0→160；draft 上屏/重绘/往返三判据）。调试注记：
+  S2 需滚轮回顶后用 `elementFromPoint` 验证段落命中点——下移后段落矩形中心
+  可能被顶栏覆盖（盲点双击打在工具条上）。
+- **前置合规**：rag 提交动了 core，先 `wasm:pdf-viewer-ui` + `e2e:build` 再跑
+  （宪法 §〇.6）。
+
 ## 会话 2026-11-18 — rag structured 路径落地：标题检测启用（ADR-0043 Addendum）
 
 - **取证修正**：`build_page_region_context` 的输入生产链在 src-tauri 应用层

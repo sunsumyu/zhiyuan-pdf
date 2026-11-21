@@ -13,6 +13,7 @@
     "wasm:pdf-viewer-ui": "wasm-pack build ./crates/pdf-viewer-ui --target web",
     "e2e:build": "tauri build --debug --no-bundle",
     "e2e": "cross-env TS_NODE_PROJECT=tests/e2e/tsconfig.json wdio run tests/e2e/wdio.conf.ts",
+    "e2e:real": "node tests/real-input/smoke.mjs",
     "test": "vitest",
     "test:run": "vitest run",
     "test:coverage": "vitest run --coverage"
