@@ -63,6 +63,14 @@ pub fn set_change_callback(cb: Option<js_sys::Function>) {
     CHANGE_CB.with(|slot| *slot.borrow_mut() = cb);
 }
 
+// Native 存根（对称下方 notify_* 的 not-wasm 桩惯例）：回调注册在 native 下
+// 无消费者（通知均为 no-op）；为双目标 clippy 门禁保持 API 面完整（2026-11-22）。
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_state_change_callback(_cb: Option<js_sys::Function>) {}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_change_callback(_cb: Option<js_sys::Function>) {}
+
 #[cfg(target_arch = "wasm32")]
 fn notify_state_change(state: SessionState) {
     let arg = wasm_bindgen::JsValue::from_str(state_camel_case(state));

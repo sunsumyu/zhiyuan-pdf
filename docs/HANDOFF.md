@@ -4,6 +4,26 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-22（三）— ui crate 双目标 clippy 偏差清偿 + 真实输入通道加固
+
+- **宪法门禁首次完整达成**：`cargo clippy -p pdf-viewer-ui`（native）从 ~60 错 →
+  **0 warning**。根因 = web-sys/js-sys/wasm-bindgen-futures/console_error_panic_hook
+  被 target-gate 在 wasm32 而源码无条件 import（native 下这四个 crate 可编译、
+  仅运行时不可用，本 crate 从不在 native 运行）——解 gate（Cargo.toml 注释写明
+  动机；**Cargo.lock 零变化**）。剩余 4 错 = `editor_store` 两个回调 setter 被
+  gate：按该文件既有 not-wasm no-op 桩惯例补对称存根（native 下通知本为 no-op，
+  回调注册无消费者）。
+- **回归全绿**：wasm32 clippy 0w / core 289 / rag 9 / wasm-pack 33 / vitest 341 /
+  e2e:build / editor_bugs 7/7 / e2e:real 两跑全绿。Cargo.lock 无 diff。
+- **真实输入通道加固**（两个环境故障模式定性并防御）：
+  ①遗留实例占共享 user-data-dir → 新实例附着旧浏览器进程、调试端点失效
+  （"endpoint never came up"）——启动前 tasklist fail-fast 带行动指引；
+  ②被遮挡窗口 rAF 节流使渲染管线停摆（"canvases=1 停 15s"）——anti-throttling
+  参数 + 端点就绪后按 PID Win32 置前双保险（勿用 CDP Page.bringToFront，
+  tao panic）。加固后连续两跑全绿。
+- **运维教训**：取证用的应用实例（9223）用完必须杀——它会让后续自动化通道
+  静默踩进共享 user-data-dir 陷阱。
+
 ## 会话 2026-11-22（二）— 分支尖端门禁全量基线
 
 - **尖端全量扫描（同一 tip、全部过）**：`cargo test -p pdf-viewer-core` **289** /
@@ -13,11 +33,9 @@
   首次在尖端复跑 wasm-pack 与 vitest 全量——ui crate 内嵌的 rag 模块无回归。
 - **微债务清理**：本地遗留 `editor_api.rs.bak`（未跟踪、`*.bak` 已 ignore、
   原件在 git 历史）已删。
-- **已知偏差（如实记录）**：`cargo clippy -p pdf-viewer-ui --target native` 报
-  ~60 个 `web_sys`/`js_sys` 解析错误——ui crate 实为 wasm-only 目标的既有状态
-  （11-14 stash 验证与在制品无关，先于本系列会话存在）。宪法门禁表的
-  "native + wasm32 双目标"对该 crate 实际只达成 wasm32；若要达成字面双目标，
-  需 target-gated 依赖治理（独立立项）。
+- **已知偏差（2026-11-22（三）已清偿）**：~~ui crate native clippy ~60 错~~ →
+  解 wasm 依赖 target-gate + editor_store 对称 no-op 桩后 **0 warning**，
+  宪法"native + wasm32 双目标"对全部 crate 完整达成（见 2026-11-22（三）会话）。
 - **尖端 = `7e70aed`**；未决项仅剩：长文本溢出立项（等布局语义决策）、
   ADR-0043 的 ANN/真实 embedding/问答（新功能，需产品输入）。
 

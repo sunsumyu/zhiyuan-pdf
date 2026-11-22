@@ -128,14 +128,58 @@ async function pickFreePort() {
 
 // ── app session ───────────────────────────────────────────────────────────
 
+function listAppPids() {
+    return new Promise((ok) => {
+        // tasklist /FI 过滤本应用的镜像名——遗留实例会占用共享的 WebView2
+        // user-data-dir，导致新实例附着旧浏览器进程、调试端口失效。
+        const child = spawn('tasklist', ['/FI', 'IMAGENAME eq pdf-viewer-standalone.exe', '/FO', 'CSV', '/NH']);
+        let out = '';
+        child.stdout.on('data', (c) => (out += c));
+        child.on('close', () => {
+            const pids = [...out.matchAll(/"pdf-viewer-standalone\.exe","(\d+)"/g)].map((m) => m[1]);
+            ok(pids);
+        });
+        child.on('error', () => ok([]));
+    });
+}
+
+/** Best-effort: bring the spawned window to the foreground (Win32). Occasion
+ * failure is fine — the anti-throttling args remain the primary defense. */
+function foregroundByPid(pid) {
+    return new Promise((ok) => {
+        const ps = `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class FG { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n); }'; $p = Get-Process -Id ${pid} -ErrorAction Stop; [FG]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; [FG]::SetForegroundWindow($p.MainWindowHandle) | Out-Null`;
+        const child = spawn('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore' });
+        child.on('close', () => ok());
+        child.on('error', () => ok());
+    });
+}
+
 async function launchApp() {
     if (!fs.existsSync(exePath)) {
         throw new Error(`app binary missing: ${exePath} — run "npm run e2e:build" first`);
     }
+    const leftovers = await listAppPids();
+    if (leftovers.length > 0) {
+        throw new Error(
+            `leftover app instance(s) running (pid ${leftovers.join(', ')}) — WebView2 shares the ` +
+            `user-data-dir, so a fresh instance would attach to the old browser process and ` +
+            `lose its CDP endpoint. Close the running app window (or taskkill //IM ` +
+            `pdf-viewer-standalone.exe //F) and rerun.`,
+        );
+    }
     const port = await pickFreePort();
     const child = spawn(exePath, [], {
         cwd: repoRoot,
-        env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` },
+        env: {
+            ...process.env,
+            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+                // 远程调试 + anti-throttling：测试宿主无法保证拿到前台（Windows 前台锁
+                // 会拒绝连续启动的窗口激活），被遮挡窗口的 rAF/定时器节流会让渐进
+                // 渲染管线永久停摆（11-22 实测 canvases=1 停 15s）——开关 + 置前双保险。
+                // 勿用 CDP Page.bringToFront 代替（tao event loop panic，见
+                // 2026-11-14 postmortem 运维注记）。
+                `--remote-debugging-port=${port} --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling`,
+        },
         stdio: 'ignore',
     });
     // poll the CDP endpoint for our page target
@@ -154,6 +198,9 @@ async function launchApp() {
     }
     const ws = new WsClient(wsUrl);
     await ws.connect();
+    // 端点就绪后把窗口带到前台：遮挡节流的第二道防线（第一道 = anti-throttling
+    // 参数；Windows 前台锁可能拒绝程序化激活，故 best-effort）。
+    await foregroundByPid(child.pid);
 
     let seq = 0;
     const pending = new Map();
@@ -329,7 +376,11 @@ async function main() {
             if (loaded >= 5 && pageBox > 100) break;
             await sleep(500);
         }
-        if (loaded < 5) throw new Error(`fixture did not render (canvases=${loaded})`);
+        if (loaded < 5) {
+            const diag = await app.probe(`JSON.stringify({ hasOpen: typeof window.openPdfFile, filePath: document.getElementById('file-path')?.textContent ?? null })`);
+            const tail = app.console_.slice(-6).map((e) => `${e.type}: ${e.text.slice(0, 120)}`).join(' | ');
+            throw new Error(`fixture did not render (canvases=${loaded}, diag=${diag}, console=[${tail}])`);
+        }
 
         const M = mouseHelpers(app.send);
         const scenarios = [

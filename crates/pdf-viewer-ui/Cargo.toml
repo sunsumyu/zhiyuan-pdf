@@ -17,11 +17,11 @@ log = { workspace = true }
 serde_json = { workspace = true }
 serde-wasm-bindgen = "0.6.5"
 wasm-bindgen = { workspace = true }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = { workspace = true }
+# 目标说明（2026-11-22 双目标 clippy 门禁清偿）：以下 wasm 绑定 crate 在
+# native 目标下可正常编译（运行时才会 panic），而本 crate 从不在 native 运行；
+# 解除 target gate 是为了让 `cargo clippy -p pdf-viewer-ui`（native）能通过
+# 宪法 §一 的双目标门禁。Cargo.lock 无变化（这些包本就在 wasm32 构建图里）。
 js-sys = "0.3"
-serde-wasm-bindgen = "0.6"
 wasm-bindgen-futures = "0.4"
 console_error_panic_hook = "0.1"
 web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "console", "CssStyleDeclaration", "Document", "DomRect", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlImageElement", "ImageBitmap", "Node", "TextMetrics", "Window", "ContextAttributes2d", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d"] }
