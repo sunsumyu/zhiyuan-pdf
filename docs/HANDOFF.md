@@ -4,6 +4,23 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-22（二）— 分支尖端门禁全量基线
+
+- **尖端全量扫描（同一 tip、全部过）**：`cargo test -p pdf-viewer-core` **289** /
+  `cargo test -p rag-ingest` **9** / wasm-pack **33** / vitest **341** / clippy
+  core native+wasm32 + rag-ingest **0 warning** / tsc+vite **0 错** /
+  E2E editor_bugs **7/7** / e2e:real **全绿**（11-22 两跑）。rag core 模块入库后
+  首次在尖端复跑 wasm-pack 与 vitest 全量——ui crate 内嵌的 rag 模块无回归。
+- **微债务清理**：本地遗留 `editor_api.rs.bak`（未跟踪、`*.bak` 已 ignore、
+  原件在 git 历史）已删。
+- **已知偏差（如实记录）**：`cargo clippy -p pdf-viewer-ui --target native` 报
+  ~60 个 `web_sys`/`js_sys` 解析错误——ui crate 实为 wasm-only 目标的既有状态
+  （11-14 stash 验证与在制品无关，先于本系列会话存在）。宪法门禁表的
+  "native + wasm32 双目标"对该 crate 实际只达成 wasm32；若要达成字面双目标，
+  需 target-gated 依赖治理（独立立项）。
+- **尖端 = `7e70aed`**；未决项仅剩：长文本溢出立项（等布局语义决策）、
+  ADR-0043 的 ANN/真实 embedding/问答（新功能，需产品输入）。
+
 ## 会话 2026-11-22 — 真实输入冒烟通道落地（postmortem 2026-11-14 方法论欠账清偿）
 
 - **`tests/real-input/smoke.mjs` + `npm run e2e:real`**：零依赖（Node stdlib）CDP
