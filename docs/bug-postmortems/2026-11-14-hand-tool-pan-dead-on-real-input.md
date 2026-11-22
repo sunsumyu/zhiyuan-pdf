@@ -134,19 +134,30 @@ MouseEvent。手动派发绕过浏览器的 pointer→mouse 兼容事件管线�
   （`b3layer2_clean_commit.png`）。门禁：wasm-pack 33 / vitest 339 / wasm32 clippy
   0 warning / E2E editor_bugs 7/7。
 
-### 残留（长文本溢出，11-15 取证收口——布局引擎级，挂账待立项）
+### 长文本溢出 — 11-22 已修复（垂直扩展语义，用户明示推荐后"继续"推进）
 
-- **精确定性（逐 canvas 导出实证）**：编辑文本与原布局失配时，overlay 渲染破碎——
-  ①draft 以**不折行单行**绘制（121 字符溢出页面右缘被 canvas 裁剪）；
-  ②旧字 suppress 不完整（"Pag"/"e 1" 片段残留）；
-  ③白遮罩（text_clear_bbox）区域与新文本失配。
-  此前"提交后折行正常"的观察实为"新字单行 + 旧字残留片段"的巧合。
-  **注意**：editor canvas 是 caret-only 层（visual.rs 注释），draft 由页面 canvas
-  overlay（draw_editor_paragraph 同一 glyph 链）绘制——缺陷在该绘制链的布局
-  子系统对失配文本的处理，修复 = overlay 文本布局的折行/行高扩展/清除区重构，
-  **需立项设计（产品语义：段落高度扩展 vs 重排 vs 裁剪）**，非最小修复可覆盖。
-- **正面结论**：B3 两层修复后，编辑中 draft 在 main canvas 的绘制链已工作
-  （draw-overlay 实测出图），残留纯为布局破碎。
+- **根因终版（Live trace 实锤，修正 11-15 的"布局引擎级"粗定性）**：折行机制
+  一直存在（`layout_paragraph` + wrap_width = max(src, shell)），但
+  `geometry/layout_engine.rs` 注释自认"简单换行判定 (暂不处理单词拆分)"——
+  **只在 run 边界断行、run 内部永不折**。编辑 draft 是单个超宽 run（1044px）
+  且处于行首（旧行首 run 永不下移）→ 整行溢出裁剪。此前"白遮罩失配/残留"
+  均为该单行溢出的次级表象。
+- **修复**：`layout_paragraph` 实现 run 内贪心词折行——fit 的 run 走原快路径
+  （零回归）；超宽 run 切词元（拉丁词 + 尾随空格 / CJK 逐字），贪心装行，
+  行尾修剪悬空空格，单词元超行宽逐字硬断；跨 run 避头尾"拉字入行"语义保留；
+  每行段重建 char_origins/char_widths（逐字度量，相对 origin_x 同源约定）。
+  draft/persisted/worker 三条绘制链共用 layout_paragraph，折行自动一致；
+  caret 计划从 layout 派生，跨折行行光标自动跟随。
+- **契约**：5 例（词边界折行 / 硬断不丢字符 / 纵向 baseline 堆叠 / fit 快路径
+  回归 / CJK 逐字）——前红 4（回归守卫先绿）→ 后绿 7/7。
+- **实机判据达成**（CDP 真实输入）：97 字符 draft 以 9 行窄行纵向扩展绘制，
+  词边界整齐、零字符丢失、尾行正确拼接源后缀；与下方页面对象重叠 =
+  已拍板的垂直扩展语义（PDF 绝对定位，不重排）。
+- **门禁**：core **294**（289+5）/ clippy 双目标 0w / wasm-pack 33 / vitest 341 /
+  E2E editor_bugs 7/7 / e2e:real 全绿。
+- **已知余项**（后续按需）：draft 行高与源行高一致但遮罩区仍按源行数计算
+  （折行行落在源区域下方的页面对象上属语义内重叠，无需扩遮罩）；justify
+  对齐对折行段的间距分配未专门调优。
 
 ### 经验（B3 补充）
 

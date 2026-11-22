@@ -58,6 +58,81 @@ fn is_forced_line_break_run(run: &LayoutRun) -> bool {
     run.text == "\n" || run.id.starts_with("editor-line-break:")
 }
 
+/// 判定可作独立折行点的字符（CJK 语素/假名/谚文/全角区段逐字断行；
+/// 拉丁词内部不可断）。
+fn is_cjk_breakable(c: char) -> bool {
+    matches!(c,
+        '\u{2E80}'..='\u{303F}'   // CJK 部首与标点
+        | '\u{3040}'..='\u{30FF}' // 假名
+        | '\u{3130}'..='\u{318F}' // 谚文兼容字母
+        | '\u{3400}'..='\u{4DBF}' // CJK 扩展 A
+        | '\u{4E00}'..='\u{9FFF}' // CJK 统一表意
+        | '\u{AC00}'..='\u{D7AF}' // 谚文音节
+        | '\u{F900}'..='\u{FAFF}' // CJK 兼容表意
+        | '\u{FF00}'..='\u{FFEF}' // 全角与半角形式
+    )
+}
+
+/// 把 run 文本切成折行词元：拉丁/数字连续段为一个词元（尾随空格并入词元，
+/// 行尾由 flush 修剪），CJK 区段逐字成元，避头尾标点并入相邻词元。
+fn wrap_tokens(text: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut word = String::new();
+    for ch in text.chars() {
+        if ch == ' ' {
+            if !word.is_empty() {
+                tokens.push(std::mem::take(&mut word));
+            }
+            tokens.push(" ".to_string());
+        } else if is_cjk_breakable(ch) {
+            if !word.is_empty() {
+                tokens.push(std::mem::take(&mut word));
+            }
+            tokens.push(ch.to_string());
+        } else {
+            word.push(ch);
+        }
+    }
+    if !word.is_empty() {
+        tokens.push(word);
+    }
+
+    // 避头尾黏合：行首禁则字符并入前元；行尾禁则字符并入后元。
+    let mut glued: Vec<String> = Vec::new();
+    for tok in tokens {
+        if !glued.is_empty() {
+            let glue_to_prev = tok.chars().next().map(is_no_start).unwrap_or(false)
+                || glued
+                    .last()
+                    .and_then(|p| p.chars().last())
+                    .map(is_no_end)
+                    .unwrap_or(false);
+            if glue_to_prev {
+                glued.last_mut().expect("checked non-empty").push_str(&tok);
+                continue;
+            }
+        }
+        glued.push(tok);
+    }
+    glued
+}
+
+/// 用逐字度量重建折行段的字符几何（源 run 的 char_origins 相对 origin_x，
+/// 折行段保持同一约定）。
+fn rebuild_segment_metrics(seg: &mut LayoutRun, measure_width: &dyn Fn(&str, &LayoutRun) -> f32) {
+    let mut origins = Vec::with_capacity(seg.text.chars().count());
+    let mut widths = Vec::with_capacity(seg.text.chars().count());
+    let mut acc = 0.0f32;
+    for ch in seg.text.chars() {
+        let w = measure_width(&ch.to_string(), seg);
+        origins.push(acc);
+        widths.push(w);
+        acc += w;
+    }
+    seg.char_origins = origins;
+    seg.char_widths = widths;
+}
+
 /// 增强版流式排版主控算法 (Word-like Flow Layout Engine)
 ///
 /// # Overview
@@ -103,49 +178,12 @@ where
 
         let run_text = &run.text;
         let run_width = measure_width(run_text, run);
-
-        // 简单换行判定 (暂不处理单词拆分)
-        let is_first_run_in_line = current_line_runs.is_empty();
         let available_width = wrap_width - line_cursor_x;
 
-        let mut should_break = !is_first_run_in_line && run_width > available_width;
-
-        // [V3.1] 避头尾检查 (CJK Punctuation Rule)
-        // 如果当前是第一个字符或者是由于避头尾强制进入当前行的，不换行
-        if should_break {
-            if let Some(first_char) = run_text.chars().next() {
-                if is_no_start(first_char) {
-                    // 禁止行首：强制留在当前行 (拉字入行)
-                    should_break = false;
-                }
-            }
-            if let Some(last_run) = current_line_runs.last() {
-                if let Some(last_char) = last_run.text.chars().last() {
-                    if is_no_end(last_char) {
-                        // 禁止行尾：强制留在当前行 (推字入下一行？此处选择简易的拉字入行)
-                        should_break = false;
-                    }
-                }
-            }
-        }
-
-        if should_break {
-            // 换行：结束当前行
-            visual_lines.push(finish_line(
-                std::mem::take(&mut current_line_runs),
-                line_cursor_x,
-                wrap_width,
-                style.align,
-                false,
-            ));
-
-            // 下一行起始位置 (使用左缩进，不再使用首行缩进)
-            line_cursor_x = style.left_indent;
-            let mut next_run = run.clone();
-            next_run.origin_x = line_cursor_x;
-            current_line_runs.push(next_run);
-            line_cursor_x += run_width;
-        } else {
+        // 快路径：整个 run 装得下当前行 —— 行为与历史版本完全一致。
+        // （旧行为里"行内已有内容且装不下 → 整 run 挪到下一行"的判定，被下面
+        // 的 run 内折行路径统一吸收：那里同样先清空当前行再落段。）
+        if run_width <= available_width {
             // 检查 Tab Stop 逻辑 (针对 K-V 对齐)
             let mut target_x = line_cursor_x;
             if !style.tab_stops.is_empty() {
@@ -161,6 +199,100 @@ where
             next_run.origin_x = target_x;
             current_line_runs.push(next_run);
             line_cursor_x = target_x + run_width;
+            continue;
+        }
+
+        // ── run 内贪心折行（2026-11-22 长文本溢出立项，垂直扩展语义）──
+        // 词元贪心装行：装不下即把当前段落位（行尾修剪悬空空格）、换行；
+        // 单词元超行宽（行首或换行后仍超）逐字硬断。字符几何按段重建。
+        // 跨 run 避头尾（旧行为）：本 run 首字行首禁则 / 前一 run 尾字行尾禁则
+        // → 拉字入行（整 run 留在当前行，允许溢出），保持历史语义。
+        let cross_run_glue = run_text
+            .chars()
+            .next()
+            .map(is_no_start)
+            .unwrap_or(false)
+            || current_line_runs
+                .last()
+                .and_then(|last| last.text.chars().last())
+                .map(is_no_end)
+                .unwrap_or(false);
+        if !current_line_runs.is_empty() && !cross_run_glue {
+            visual_lines.push(finish_line(
+                std::mem::take(&mut current_line_runs),
+                line_cursor_x,
+                wrap_width,
+                style.align,
+                false,
+            ));
+            line_cursor_x = style.left_indent;
+        }
+        let tokens = wrap_tokens(run_text);
+        let mut pending = String::new();
+        let mut finish_segment_line = |current_line_runs: &mut Vec<LayoutRun>,
+                                   line_cursor_x: &mut f32,
+                                   seg_text: &str,
+                                   seg_width: f32,
+                                   trim: bool| {
+            let text = if trim { seg_text.trim_end().to_string() } else { seg_text.to_string() };
+            let width = if trim { measure_width(&text, run) } else { seg_width };
+            if !text.is_empty() {
+                let mut seg = run.clone();
+                seg.text = text;
+                seg.origin_x = *line_cursor_x;
+                rebuild_segment_metrics(&mut seg, &measure_width);
+                current_line_runs.push(seg);
+            }
+            visual_lines.push(finish_line(
+                std::mem::take(current_line_runs),
+                *line_cursor_x + width,
+                wrap_width,
+                style.align,
+                false,
+            ));
+            // 下一行起始位置 (使用左缩进，不再使用首行缩进)
+            *line_cursor_x = style.left_indent;
+        };
+
+        for tok in tokens {
+            let pending_w = measure_width(&pending, run);
+            let tok_w = measure_width(&tok, run);
+            let avail = wrap_width - line_cursor_x - pending_w;
+            if tok_w <= avail {
+                pending.push_str(&tok);
+                continue;
+            }
+            if !pending.is_empty() {
+                // 当前段落位（行尾修剪悬空空格）、换行，词元从新行重新装
+                let lw = line_cursor_x + pending_w;
+                finish_segment_line(&mut current_line_runs, &mut line_cursor_x, &pending, lw, true);
+                pending.clear();
+                if tok_w <= wrap_width - line_cursor_x {
+                    pending = tok;
+                    continue;
+                }
+            }
+            // 行首（或换行后）单词元仍超行宽 → 逐字硬断
+            for ch in tok.chars() {
+                let pending_w = measure_width(&pending, run);
+                let chw = measure_width(&ch.to_string(), run);
+                if !pending.is_empty() && pending_w + chw > wrap_width - line_cursor_x {
+                    let lw = line_cursor_x + pending_w;
+                    finish_segment_line(&mut current_line_runs, &mut line_cursor_x, &pending, lw, true);
+                    pending.clear();
+                }
+                pending.push(ch);
+            }
+        }
+        // 收尾段：留在当前行（不修剪——后续 run 可能续接）
+        if !pending.is_empty() {
+            let pending_w = measure_width(&pending, run);
+            let mut seg = run.clone();
+            seg.text = pending;
+            seg.origin_x = line_cursor_x;
+            rebuild_segment_metrics(&mut seg, &measure_width);
+            current_line_runs.push(seg);
+            line_cursor_x += pending_w;
         }
     }
 
@@ -402,6 +534,109 @@ pub fn resolve_editor_projection(
 mod tests {
     use super::*;
     use crate::models::{LayoutAlignment, LayoutRun, ParagraphStyle, RunStyle};
+
+    // ── run 内折行契约（2026-11-22 长文本溢出立项，垂直扩展语义）──
+    // 现状：layout_paragraph 只在 run 边界断行（"暂不处理单词拆分"），
+    // 编辑 draft 是单个超宽 run → 整行溢出页面边缘被裁剪（B3 后遗留）。
+    // 契约：超宽 run 必须在 run 内部按词边界（拉丁）/逐字（CJK）折行，
+    // 每行宽度 ≤ wrap_width，纵向 baseline 递增堆叠。
+
+    fn char_measure(text: &str) -> f32 {
+        text.chars().count() as f32 * 10.0
+    }
+
+    #[test]
+    fn wrap_overwide_run_at_word_boundaries() {
+        let mut run = mock_run("aaaa bbbb cccc dddd", 190.0);
+        run.char_origins.clear();
+        let paragraph = LayoutParagraph {
+            runs: vec![run],
+            wrap_width: 100.0,
+            ..Default::default()
+        };
+        let layout = layout_paragraph(&paragraph, 100.0, |t, _| char_measure(t));
+        assert_eq!(layout.lines.len(), 2, "190px must wrap into 2 lines at 100px; got {}", layout.lines.len());
+        for line in &layout.lines {
+            assert!(line.width <= 100.0 + f32::EPSILON, "line '{}' width {} exceeds wrap", line.text, line.width);
+        }
+        assert!(layout.lines[0].text.starts_with("aaaa"), "line0 = '{}'", layout.lines[0].text);
+        assert!(layout.lines[1].text.starts_with("cccc"), "line1 = '{}'", layout.lines[1].text);
+        assert!(!layout.lines[0].text.ends_with(' '), "trailing space must not dangle at line end");
+    }
+
+    #[test]
+    fn hard_break_unbreakable_token_over_width() {
+        let mut run = mock_run("aaaaaaaaaa", 100.0);
+        run.char_origins.clear();
+        let paragraph = LayoutParagraph {
+            runs: vec![run],
+            wrap_width: 60.0,
+            ..Default::default()
+        };
+        let layout = layout_paragraph(&paragraph, 60.0, |t, _| char_measure(t));
+        assert!(layout.lines.len() >= 2, "10-char unbreakable token at 60px must hard-break; got {}", layout.lines.len());
+        for line in &layout.lines {
+            assert!(line.width <= 60.0 + f32::EPSILON, "line '{}' width {} exceeds wrap", line.text, line.width);
+        }
+        let joined: String = layout.lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(joined, "aaaaaaaaaa", "hard break must not lose characters");
+    }
+
+    #[test]
+    fn wrapped_lines_stack_vertically() {
+        let mut run = mock_run("aaaa bbbb cccc dddd eeee ffff", 290.0);
+        run.char_origins.clear();
+        let paragraph = LayoutParagraph {
+            runs: vec![run],
+            wrap_width: 100.0,
+            ..Default::default()
+        };
+        let layout = layout_paragraph(&paragraph, 100.0, |t, _| char_measure(t));
+        assert!(layout.lines.len() >= 3);
+        for pair in layout.lines.windows(2) {
+            assert!(
+                pair[1].baseline_y > pair[0].baseline_y,
+                "baselines must increase: {} then {}",
+                pair[0].baseline_y, pair[1].baseline_y
+            );
+            assert!(
+                pair[1].baseline_y - pair[0].baseline_y >= 10.0,
+                "line step must be at least the font size"
+            );
+        }
+    }
+
+    #[test]
+    fn fitting_run_stays_single_line() {
+        let mut run = mock_run("hello", 50.0);
+        run.char_origins.clear();
+        let paragraph = LayoutParagraph {
+            runs: vec![run],
+            wrap_width: 100.0,
+            ..Default::default()
+        };
+        let layout = layout_paragraph(&paragraph, 100.0, |t, _| char_measure(t));
+        assert_eq!(layout.lines.len(), 1, "fitting run must not wrap");
+        assert_eq!(layout.lines[0].text, "hello");
+    }
+
+    #[test]
+    fn cjk_text_wraps_per_character() {
+        let mut run = mock_run("你好世界再见", 60.0);
+        run.char_origins.clear();
+        let paragraph = LayoutParagraph {
+            runs: vec![run],
+            wrap_width: 25.0,
+            ..Default::default()
+        };
+        let layout = layout_paragraph(&paragraph, 25.0, |t, _| char_measure(t));
+        assert_eq!(layout.lines.len(), 3, "6 CJK chars at 25px (2/line) must give 3 lines; got {}", layout.lines.len());
+        for line in &layout.lines {
+            assert!(line.width <= 25.0 + f32::EPSILON, "line '{}' width {} exceeds wrap", line.text, line.width);
+        }
+        let joined: String = layout.lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(joined, "你好世界再见", "CJK wrap must not lose characters");
+    }
 
     fn mock_run(text: &str, _width: f32) -> LayoutRun {
         LayoutRun {
