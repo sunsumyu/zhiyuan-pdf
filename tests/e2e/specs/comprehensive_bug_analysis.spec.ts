@@ -21,26 +21,48 @@ describe('Desktop App Interactive Bug Analysis', () => {
         });
         await browser.pause(500);
 
-        // 点击 Hand Tool 按钮
-        const handResult = await browser.execute(() => {
-            const handBtn = document.getElementById('pdf-hand-mode-btn');
-            const scroller = document.getElementById('pdf-scroll-container');
-            handBtn?.click();
+        // 点击 Hand Tool 按钮。模式经 tool-mode authority 异步生效（ADR-0063），
+        // 不得在同一次同步 execute 内点击后立即读态/派发拖拽——与 editor_bugs
+        // 的 click + waitUntil 模式保持一致。
+        await browser.execute(() => {
+            (document.getElementById('pdf-hand-mode-btn') as HTMLElement | null)?.click();
+        });
+        await browser.waitUntil(
+            async () =>
+                (await browser.execute(() => {
+                    const scroller = document.getElementById('pdf-scroll-container');
+                    return scroller ? window.getComputedStyle(scroller).cursor : '';
+                })) === 'grab',
+            { timeout: 5000, timeoutMsg: 'hand mode failed to activate (cursor never became grab)' },
+        );
 
+        // 模拟鼠标在 scroller 内部按下并拖拽 100px。
+        // B1 修复（postmortem 2026-11-14-hand-tool-pan-dead-on-real-input）后，
+        // 平移由 window capture 阶段 pointerdown 驱动，scroller mousedown 旧路径
+        // 已移除；触发方式与 escape_hand_comment_mode_contract CONTRACT 1 的订正一致。
+        const handResult = await browser.execute(() => {
+            const scroller = document.getElementById('pdf-scroll-container');
             const initialScroll = {
                 left: scroller?.scrollLeft ?? 0,
                 top: scroller?.scrollTop ?? 0,
                 cursor: scroller ? window.getComputedStyle(scroller).cursor : '',
             };
 
-            // 模拟鼠标在 scroller 内部按下并拖拽 100px
             if (scroller) {
                 const rect = scroller.getBoundingClientRect();
                 const startX = rect.left + 300;
                 const startY = rect.top + 300;
-                scroller.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: startX, clientY: startY, button: 0 }));
-                window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: startX - 100, clientY: startY - 100 }));
-                window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: startX - 100, clientY: startY - 100 }));
+                const pointerInit = (x: number, y: number) => ({
+                    bubbles: true,
+                    clientX: x,
+                    clientY: y,
+                    button: 0,
+                    pointerId: 1,
+                    isPrimary: true,
+                });
+                scroller.dispatchEvent(new PointerEvent('pointerdown', pointerInit(startX, startY)));
+                window.dispatchEvent(new PointerEvent('pointermove', pointerInit(startX - 100, startY - 100)));
+                window.dispatchEvent(new PointerEvent('pointerup', pointerInit(startX - 100, startY - 100)));
             }
 
             const afterScroll = {
@@ -48,14 +70,16 @@ describe('Desktop App Interactive Bug Analysis', () => {
                 top: scroller?.scrollTop ?? 0,
             };
 
-            // 切回 Select 模式
-            document.getElementById('pdf-select-mode-btn')?.click();
-
             return {
                 initialScroll,
                 afterScroll,
                 panned: afterScroll.left !== initialScroll.left || afterScroll.top !== initialScroll.top,
             };
+        });
+
+        // 切回 Select 模式
+        await browser.execute(() => {
+            (document.getElementById('pdf-select-mode-btn') as HTMLElement | null)?.click();
         });
 
         console.log('[Hand Tool Analysis]:', JSON.stringify(handResult, null, 2));

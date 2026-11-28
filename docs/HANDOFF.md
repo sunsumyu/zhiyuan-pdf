@@ -4,6 +4,28 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-11-28 — 全量门禁复扫 + 陈旧诊断 spec 订正（comprehensive_bug_analysis 用例 1）
+
+- **门禁复扫全绿**：core **294** / wasm-pack **33** / vitest **341** /
+  E2E 全量 **24/24 spec** / e2e:real 全绿（S1 手形平移、S2 编辑提交）。
+  clippy 双目标与 tsc+vite 未复跑（本会话无产品代码改动，
+  尖端 `159709e` 基线仍有效）。
+- **运维坑**：`npm run e2e` 不带 `--spec` 只跑 `wdio.conf.ts:112` 的默认
+  specs（仅 `load_pdf.spec.ts` 2 例），显示 "passed" 易误判为全量通过；
+  全量必须显式 `--spec "tests/e2e/specs/*.spec.ts"`。
+- **失败定性**（非产品回归）：首轮 E2E 全量 23/24，唯一失败 =
+  comprehensive_bug_analysis 用例 1（Hand Tool 平移），单跑复现。
+  双根因：①B1 修复（postmortem 2026-11-14-hand-tool-pan-dead-on-real-input）
+  已删除 scroller mousedown 旧路径并改 window capture `pointerdown` 驱动，
+  该 spec 自 `da47298` 创建后从未同步，打在已删除的事件路径上；②tool-mode
+  authority 异步生效（ADR-0063），spec 在同一次同步 execute 内
+  "点击→读态→派发"，cursor 恒 `auto`、监听未注册。权威反证：e2e:real S1
+  （真实输入手形平移）同日通过。
+- **订正**（仅测试文件，无产品代码）：用例 1 改为 click →
+  waitUntil cursor==='grab' → window pointerdown/pointermove/pointerup
+  派发——与 escape_hand_comment_mode_contract CONTRACT 1 当时的订正模式
+  一致。单跑 5/5，全量复跑 24/24。
+
 ## 会话 2026-11-22（四）— 长文本溢出修复：run 内贪心词折行（垂直扩展语义）
 
 - **根因终版**（Live trace 修正 11-15 粗定性）：折行机制一直存在，但
