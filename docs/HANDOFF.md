@@ -4,6 +4,17 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（六）— 缺失 `/ToUnicode` 的 Type0/符号字体 `can_encode` 守卫（P1-2A）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-parsed-font-can-encode-without-tounicode.md`）：
+  `parse.rs:53-59` 中 `ParsedFont::can_encode` 在 `self.cmap` 为 `None` 时无条件返回 `ch.is_ascii()`，导致缺失 `/ToUnicode` 的 `Type0`（`Identity-H`）或 `Symbolic` 字体在写入 ASCII 时误判可编码并写入 1 字节原始 ASCII 造成乱码；同时 `parse_font_from_dict` 未把 `FontDescriptor` 的 `flags`、`weight`、`is_symbolic` 写入 `FontHints`。
+- **修复**：
+  - `src-tauri/src/infrastructure/pdf/font/parse.rs`：补齐 `FontHints` 的 `flags`/`weight`/`is_symbolic` 与真实的 `has_to_unicode_cmap = cmap.is_some()`；新增 `ParsedFont::is_symbolic_font()`；当 `self.cmap.is_none() && (self.is_multibyte() || self.is_symbolic_font())` 时 `can_encode` 返回 `false`，强制触发系统子集字体回退嵌入。
+- **红灯契约**（前红 → 后绿）：
+  - `parse.rs`：`type0_without_cmap_cannot_encode_ascii` / `symbolic_font_without_cmap_cannot_encode_ascii` / `standard_type1_without_cmap_still_encodes_ascii`
+  - `integration_tests.rs`：`type0_without_tounicode_falls_back_to_system_font_instead_of_corrupting_ascii`
+- **门禁全绿**：`pdf-viewer-standalone` unit **151** + integration **26** / core **296** / clippy（core+standalone `--all-targets`）**0 warning** / vitest **72 文件 343 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（五）— 嵌入替代字体二进制子集化与 `/FlateDecode` 压缩（P1-1）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-uncompressed-full-font-embedding.md`）：

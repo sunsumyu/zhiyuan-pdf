@@ -1082,3 +1082,78 @@ fn embedded_fallback_font_is_subsetted_and_flate_compressed() {
         "parsed page runs must preserve {target_text:?} via ToUnicode CMap, got: {visible_text:?}"
     );
 }
+
+#[test]
+fn type0_without_tounicode_falls_back_to_system_font_instead_of_corrupting_ascii() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::TextReflowPatch;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+
+    let desc_id = doc.add_object(Object::Dictionary({
+        let mut d = Dictionary::new();
+        d.set("Type", Object::Name(b"Font".to_vec()));
+        d.set("Subtype", Object::Name(b"CIDFontType2".to_vec()));
+        d.set("BaseFont", Object::Name(b"ABCDEF+SimSun".to_vec()));
+        d
+    }));
+    let type0_id = doc.add_object(Object::Dictionary({
+        let mut d = Dictionary::new();
+        d.set("Type", Object::Name(b"Font".to_vec()));
+        d.set("Subtype", Object::Name(b"Type0".to_vec()));
+        d.set("BaseFont", Object::Name(b"ABCDEF+SimSun".to_vec()));
+        d.set("Encoding", Object::Name(b"Identity-H".to_vec()));
+        d.set("DescendantFonts", Object::Array(vec![Object::Reference(desc_id)]));
+        d
+    }));
+
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        b"BT\n/F0 18 Tf\n1 0 0 1 72 700 Tm\n<00010002> Tj\nET\n".to_vec(),
+    )));
+
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        if let Ok(Object::Dictionary(ref mut res)) = dict.get_mut(b"Resources") {
+            let mut font_dict = Dictionary::new();
+            font_dict.set("F0", Object::Reference(type0_id));
+            res.set("Font", Object::Dictionary(font_dict));
+        }
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    doc.apply_batch_reflow_to_doc(
+        1,
+        &[TextReflowPatch {
+            page_index: 0,
+            target_indices: vec![1],
+            new_text: "Hello".to_string(),
+            new_runs: None,
+            alignment: None,
+            line_height: Some(1.2),
+            displacement_y: None,
+            wrap_width: Some(180.0),
+            char_spacing: 0.0,
+            horizontal_scaling: 100.0,
+        }],
+    )
+    .expect("reflow ASCII into Type0 without ToUnicode");
+
+    let page_dict = doc.get_dictionary(page_id).expect("page dict");
+    let res_dict = page_dict.get(b"Resources").unwrap().as_dict().unwrap();
+    let font_dict = res_dict.get(b"Font").unwrap().as_dict().unwrap();
+    assert!(
+        font_dict.iter().any(|(k, _)| k.starts_with(b"HSAW_")),
+        "Type0 without ToUnicode must trigger HSAW_ fallback font embedding for ASCII"
+    );
+
+    let (runs, _) = parse_page_content_for_test(&doc, 1);
+    let visible: String = runs
+        .iter()
+        .filter(|r| !r.text.is_empty())
+        .map(|r| r.text.as_str())
+        .collect();
+    assert!(
+        visible.contains("Hello"),
+        "re-parsed output must decode 'Hello' cleanly via embedded ToUnicode, got: {visible:?}"
+    );
+}

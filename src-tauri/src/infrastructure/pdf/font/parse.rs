@@ -50,9 +50,28 @@ impl ParsedFont {
         self.font_subtype.as_deref() == Some("Type0")
     }
 
+    pub fn is_symbolic_font(&self) -> bool {
+        if self
+            .hints
+            .as_ref()
+            .is_some_and(|h| h.is_symbolic || (h.flags & 4) != 0)
+        {
+            return true;
+        }
+        let clean = self
+            .base_font
+            .split_once('+')
+            .map(|(_, rest)| rest)
+            .unwrap_or(&self.base_font)
+            .to_ascii_lowercase();
+        matches!(clean.as_str(), "symbol" | "zapfdingbats")
+    }
+
     pub fn can_encode(&self, ch: char) -> bool {
         if let Some(ref cmap) = self.cmap {
             cmap.rev_mappings.contains_key(&ch.to_string())
+        } else if self.is_multibyte() || self.is_symbolic_font() {
+            false
         } else {
             ch.is_ascii()
         }
@@ -559,18 +578,19 @@ pub fn parse_font_from_dict(
             .and_then(|o| o.as_i64())
             .unwrap_or(400) as i32;
         hints = Some(FontHints {
+            flags,
+            weight,
             is_bold: (flags & 262144) != 0 || weight >= 700,
             is_italic: (flags & 64) != 0,
             is_fixed_pitch: (flags & 1) != 0,
             is_serif: (flags & 2) != 0,
+            is_symbolic: (flags & 4) != 0,
             ..Default::default()
         });
     }
 
     let mut cmap = None;
-    let mut has_to_unicode_cmap = false;
     if let Ok(to_unicode) = fd.get(b"ToUnicode") {
-        has_to_unicode_cmap = true;
         if let Some(stream) = to_unicode
             .as_reference()
             .ok()
@@ -582,6 +602,7 @@ pub fn parse_font_from_dict(
             }
         }
     }
+    let has_to_unicode_cmap = cmap.is_some();
 
     Ok(ParsedFont {
         name: real_name,
@@ -672,5 +693,68 @@ mod cmap_tests {
         assert_eq!(widths.len(), 1);
         assert_eq!(codes, vec![0x4E2Du32]);
         assert!((advance - 10.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn type0_without_cmap_cannot_encode_ascii() {
+        let font = ParsedFont {
+            name: "CIDFont+F1".to_string(),
+            base_font: "CIDFont+F1".to_string(),
+            font_subtype: Some("Type0".to_string()),
+            cmap: None,
+            widths: HashMap::new(),
+            default_width: 1000.0,
+            hints: None,
+            post_script_name: None,
+            family_hint: None,
+            embedded_font_key: None,
+            has_embedded_font_file: false,
+            has_to_unicode_cmap: false,
+        };
+        assert!(!font.can_encode('A'));
+        assert!(!font.can_encode('1'));
+    }
+
+    #[test]
+    fn symbolic_font_without_cmap_cannot_encode_ascii() {
+        let font = ParsedFont {
+            name: "Symbol".to_string(),
+            base_font: "Symbol".to_string(),
+            font_subtype: Some("Type1".to_string()),
+            cmap: None,
+            widths: HashMap::new(),
+            default_width: 500.0,
+            hints: Some(FontHints {
+                flags: 4,
+                is_symbolic: true,
+                ..Default::default()
+            }),
+            post_script_name: None,
+            family_hint: None,
+            embedded_font_key: None,
+            has_embedded_font_file: false,
+            has_to_unicode_cmap: false,
+        };
+        assert!(!font.can_encode('A'));
+    }
+
+    #[test]
+    fn standard_type1_without_cmap_still_encodes_ascii() {
+        let font = ParsedFont {
+            name: "Helvetica".to_string(),
+            base_font: "Helvetica".to_string(),
+            font_subtype: Some("Type1".to_string()),
+            cmap: None,
+            widths: HashMap::new(),
+            default_width: 500.0,
+            hints: None,
+            post_script_name: None,
+            family_hint: None,
+            embedded_font_key: None,
+            has_embedded_font_file: false,
+            has_to_unicode_cmap: false,
+        };
+        assert!(font.can_encode('A'));
+        assert!(!font.can_encode('中'));
     }
 }
