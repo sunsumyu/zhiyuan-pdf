@@ -6,6 +6,7 @@ pub mod match_mod;
 pub mod metrics;
 pub mod parse;
 pub mod path;
+pub mod subset;
 pub mod ttc;
 
 // Re-export key types for backward compatibility

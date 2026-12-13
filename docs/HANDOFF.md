@@ -4,6 +4,18 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（五）— 嵌入替代字体二进制子集化与 `/FlateDecode` 压缩（P1-1）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-uncompressed-full-font-embedding.md`）：
+  `embed.rs:97-105` 直接将完整未压缩 `font.font_bytes`（中文字体 10–20 MB）写入 `/FontFile2`，且 `/FontFile2` 与 `/ToUnicode` 均未启用 `/FlateDecode`，导致写回嵌入替代字体后 PDF 体积暴涨。
+- **修复**：
+  - `src-tauri/src/infrastructure/pdf/font/subset.rs`：实现**保留原始 GID** 的 TrueType 二进制子集化（从 `used_gids` + `.notdef` 出发递归追踪复合字形组件 GID 闭包，置空未使用字形轮廓、剔除无关 OpenType 表、支持 `loca` 自动短格式降级与表校验和重算），与现有 `CIDToGIDMap /Identity` 及编码链路无缝兼容。
+  - `src-tauri/src/infrastructure/pdf/font/embed.rs`：在 `type0_font_object` 调用 `subset_truetype_font`（异常时优雅回退完整字节流），并用 `flate2` 对 `/FontFile2`（同时保持 `/Length1` 为子集化后未压缩长度）及 `/ToUnicode` 启用 `/FlateDecode`。
+- **红灯契约**（前红 → 后绿）：
+  - `subset.rs`：`composite_glyph_closure_retains_referenced_components` / `subset_system_font_shrinks_and_parses_cleanly`
+  - `integration_tests.rs`：`embedded_fallback_font_is_subsetted_and_flate_compressed`（实测验证 `/Filter /FlateDecode`、`/FontFile2` < 200 KB、`ttf_parser` 解析合法及 `ToUnicode` 解码恢复原文 `"中文测试ABC"`）
+- **门禁全绿**：`pdf-viewer-standalone` unit **148** + integration **25** / core **296** / clippy（core+standalone `--all-targets`）**0 warning** / vitest **72 文件 343 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（四）— 移除 `canvas_overlay.rs` 白底遮罩违宪残留（P0-3B）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-canvas-overlay-white-box-occlusion.md`）：

@@ -943,3 +943,142 @@ fn non_image_non_form_xobject_do_keeps_read_write_obj_counter_parity() {
         "PatchedOk must replace AfterXObj, got: {text:?}"
     );
 }
+
+#[test]
+fn embedded_fallback_font_is_subsetted_and_flate_compressed() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::TextReflowPatch;
+
+    let mut doc = build_test_doc();
+    let target_text = "中文测试ABC";
+    doc.apply_batch_reflow_to_doc(
+        1,
+        &[TextReflowPatch {
+            page_index: 0,
+            target_indices: vec![1],
+            new_text: target_text.to_string(),
+            new_runs: None,
+            alignment: None,
+            line_height: Some(1.2),
+            displacement_y: None,
+            wrap_width: Some(300.0),
+            char_spacing: 0.0,
+            horizontal_scaling: 100.0,
+        }],
+    )
+    .expect("apply CJK fallback reflow");
+
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    let page_dict = doc.get_dictionary(page_id).expect("page dict");
+    let res_dict = page_dict
+        .get(b"Resources")
+        .expect("Resources")
+        .as_dict()
+        .expect("Resources dict");
+    let font_dict = res_dict
+        .get(b"Font")
+        .expect("Font dict")
+        .as_dict()
+        .expect("Font dict");
+
+    let hsaw_entry = font_dict
+        .iter()
+        .find(|(k, _)| k.starts_with(b"HSAW_"))
+        .expect("expected embedded HSAW_ fallback Type0 font");
+    let type0_id = hsaw_entry.1.as_reference().expect("Type0 ref");
+    let type0_dict = doc.get_dictionary(type0_id).expect("Type0 dict");
+
+    let to_unicode_id = type0_dict
+        .get(b"ToUnicode")
+        .expect("ToUnicode")
+        .as_reference()
+        .expect("ToUnicode ref");
+    let to_unicode_stream = doc
+        .get_object(to_unicode_id)
+        .expect("ToUnicode obj")
+        .as_stream()
+        .expect("ToUnicode stream");
+    assert_eq!(
+        to_unicode_stream
+            .dict
+            .get(b"Filter")
+            .ok()
+            .and_then(|o| o.as_name().ok()),
+        Some(b"FlateDecode".as_slice()),
+        "ToUnicode stream must use FlateDecode"
+    );
+
+    let descendants = type0_dict
+        .get(b"DescendantFonts")
+        .expect("DescendantFonts")
+        .as_array()
+        .expect("DescendantFonts array");
+    let desc_id = descendants[0].as_reference().expect("descendant ref");
+    let desc_dict = doc.get_dictionary(desc_id).expect("descendant dict");
+    let fd_id = desc_dict
+        .get(b"FontDescriptor")
+        .expect("FontDescriptor")
+        .as_reference()
+        .expect("FontDescriptor ref");
+    let fd_dict = doc.get_dictionary(fd_id).expect("FontDescriptor dict");
+    let font_file_id = fd_dict
+        .get(b"FontFile2")
+        .expect("FontFile2")
+        .as_reference()
+        .expect("FontFile2 ref");
+    let font_file_stream = doc
+        .get_object(font_file_id)
+        .expect("FontFile2 obj")
+        .as_stream()
+        .expect("FontFile2 stream");
+
+    assert_eq!(
+        font_file_stream
+            .dict
+            .get(b"Filter")
+            .ok()
+            .and_then(|o| o.as_name().ok()),
+        Some(b"FlateDecode".as_slice()),
+        "FontFile2 stream must use FlateDecode"
+    );
+
+    let compressed_len = font_file_stream.content.len();
+    assert!(
+        compressed_len < 200_000,
+        "subsetted & compressed FontFile2 must be < 200 KB, got {compressed_len} bytes"
+    );
+
+    let decompressed = font_file_stream
+        .decompressed_content()
+        .expect("decompress FontFile2");
+    let length1 = font_file_stream
+        .dict
+        .get(b"Length1")
+        .expect("Length1")
+        .as_i64()
+        .expect("Length1 int") as usize;
+    assert_eq!(
+        length1,
+        decompressed.len(),
+        "Length1 must equal uncompressed subsetted TTF length"
+    );
+    assert!(
+        decompressed.len() < 400_000,
+        "uncompressed subsetted TTF must be < 400 KB, got {} bytes",
+        decompressed.len()
+    );
+    assert!(
+        ttf_parser::Face::parse(&decompressed, 0).is_ok(),
+        "subsetted FontFile2 must parse as a valid TrueType face"
+    );
+
+    let (runs, _) = parse_page_content_for_test(&doc, 1);
+    let visible_text: String = runs
+        .iter()
+        .filter(|r| !r.text.is_empty())
+        .map(|r| r.text.as_str())
+        .collect();
+    assert!(
+        visible_text.contains(target_text),
+        "parsed page runs must preserve {target_text:?} via ToUnicode CMap, got: {visible_text:?}"
+    );
+}

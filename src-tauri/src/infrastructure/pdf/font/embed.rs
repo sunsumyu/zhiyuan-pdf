@@ -1,7 +1,10 @@
+use super::subset::subset_truetype_font;
 use super::SystemFont;
+use flate2::{write::ZlibEncoder, Compression};
 use lopdf::{Dictionary, Document, Object, Stream};
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
+use std::io::Write;
 
 /// Filter a font name to characters valid inside a PDF name object,
 /// falling back to a fixed name when nothing survives.
@@ -94,14 +97,26 @@ pub(crate) fn ensure_font_in_page(
     Ok(alias)
 }
 
+fn flate_compress(data: &[u8]) -> Result<Vec<u8>, String> {
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(data)
+        .map_err(|err| format!("flate write failed: {err}"))?;
+    encoder
+        .finish()
+        .map_err(|err| format!("flate finish failed: {err}"))
+}
+
 fn type0_font_object(doc: &mut Document, font: &SystemFont) -> Result<lopdf::ObjectId, String> {
+    let used_gids: Vec<u16> = font.glyphs.iter().map(|(_, gid, _)| *gid).collect();
+    let uncompressed_ttf = subset_truetype_font(font.font_bytes.as_slice(), &used_gids)
+        .unwrap_or_else(|_| font.font_bytes.as_ref().clone());
+    let compressed_ttf = flate_compress(&uncompressed_ttf)?;
     let font_file_id = {
         let mut dict = Dictionary::new();
-        dict.set("Length1", font.font_bytes.len() as i64);
-        doc.add_object(Object::Stream(Stream::new(
-            dict,
-            font.font_bytes.as_ref().clone(),
-        )))
+        dict.set("Length1", uncompressed_ttf.len() as i64);
+        dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
+        doc.add_object(Object::Stream(Stream::new(dict, compressed_ttf)))
     };
 
     let ps_name = sanitize_pdf_name(&font.post_script_name);
@@ -140,10 +155,11 @@ fn type0_font_object(doc: &mut Document, font: &SystemFont) -> Result<lopdf::Obj
     descendant.set("CIDSystemInfo", Object::Dictionary(cid_system_info));
     let descendant_id = doc.add_object(Object::Dictionary(descendant));
 
-    let to_unicode_id = doc.add_object(Object::Stream(Stream::new(
-        Dictionary::new(),
-        to_unicode_cmap(&ps_name, font).into_bytes(),
-    )));
+    let compressed_cmap = flate_compress(to_unicode_cmap(&ps_name, font).as_bytes())?;
+    let mut to_unicode_dict = Dictionary::new();
+    to_unicode_dict.set("Filter", Object::Name(b"FlateDecode".to_vec()));
+    let to_unicode_id =
+        doc.add_object(Object::Stream(Stream::new(to_unicode_dict, compressed_cmap)));
 
     let mut type0 = Dictionary::new();
     type0.set("Type", Object::Name(b"Font".to_vec()));
