@@ -4,6 +4,15 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（四）— 移除 `canvas_overlay.rs` 白底遮罩违宪残留（P0-3B）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-canvas-overlay-white-box-occlusion.md`）：
+  `crates/pdf-viewer-ui/src/render/canvas_overlay.rs:316-324` 在 `draw_persisted_paragraph_overlay_page` 中硬编码绘制 `#ffffff` `fill_rect` 遮罩，违反 `AGENTS.md` §〇.1 与 `docs/architecture-principles.md` §1「严禁白底遮罩“修复”未抑制对象」；原文本与行内装饰已由 `effective_page_plan` 抑制，白底遮罩反而会破坏彩色背景与底纹。
+- **修复**：
+  - `canvas_overlay.rs`：删除 `set_fill_style_str("#ffffff")` 与 `fill_rect(...)`，并将追踪事件更新为 `method.draw-editor-paragraph.no-occlusion`（`fillsPageCanvas = false`）。
+  - `src/__tests__/canvas_overlay_no_white_occlusion.test.ts`：新增源码契约守卫，禁止 `canvas_overlay.rs` 回流 `#ffffff` / `fill_rect` 白底遮罩。
+- **门禁全绿**：clippy（core+standalone `--all-targets` + ui native + core+ui wasm32 `--all-targets`）**0 warning** / `wasm:pdf-viewer-ui` + `wasm-pack` **35** / vitest **72 文件 343 例** / `e2e:build` + `editor_bugs.spec.ts`（**7/7**） + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（三）— 空段落删除保存静默丢失与读写路径 `obj_counter`/文本状态对齐（P0-3A）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-empty-paragraph-delete-and-op-counter-parity.md`）：

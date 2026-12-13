@@ -313,18 +313,10 @@ pub(crate) fn draw_persisted_paragraph_overlay_page(
             dbg_field("owner", owner_label),
         ],
     );
-    // 用白色遮盖 replacement 区域，隐藏 PDF 中位于文字下方的背景路径对象
-    // （如蓝色/彩色填充矩形），这些路径不会被 run 级 suppress 机制覆盖。
-    renderer.ctx.set_fill_style_str("#ffffff");
-    renderer.ctx.fill_rect(
-        source_replacement_bbox.left as f64,
-        source_replacement_bbox.top as f64,
-        replacement_width as f64,
-        replacement_height as f64,
-    );
+    // 源文本与行内装饰路径已由 effective_page_plan 抑制，严禁绘制白底遮罩破坏页面背景。
     dbg_event(
         "paint.overlay",
-        "method.draw-editor-paragraph.shell-occlusion",
+        "method.draw-editor-paragraph.no-occlusion",
         vec![
             dbg_field("paragraphId", &active_target.paragraph_id),
             dbg_field(
@@ -348,6 +340,7 @@ pub(crate) fn draw_persisted_paragraph_overlay_page(
             ),
             dbg_field("sourceReplacementWidth", replacement_width),
             dbg_field("sourceReplacementHeight", replacement_height),
+            dbg_field("fillsPageCanvas", false),
         ],
     );
     let document_plan = &active_target.scene.document_plan;
