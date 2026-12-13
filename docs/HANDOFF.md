@@ -4,6 +4,18 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（八）— `importPatch` `originalText` 与目标区域存在性原子校验（P2-1）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-import-patch-missing-original-text-validation.md`）：
+  `crates/pdf-viewer-ui/src/editor/editor_api/session.rs:1014-1048` 的 `import_patch` 直接写入传入的 `PersistableRegionPatch`（单条或批量），未对照当前页 `paint_plan` 核验目标段落是否存在及 `original_text` 是否一致，存在陈旧或错位补丁污染 `ui_state_store` 的风险。
+- **修复**：
+  - `crates/pdf-viewer-core/src/edit/bridge.rs`：新增纯函数 `validate_import_patches_against_plan`，对同页已加载 `paint_plan` 校验目标段落存在性（缺失返回 `EditorError::NotFound`）及归一化 `original_text` 一致性（不一致返回 `EditorError::InvalidState`）。
+  - `crates/pdf-viewer-ui/src/editor/editor_api/session.rs`：`import_patch` 先对整批补丁做全量原子校验，任一条失败即拒绝并保持 `ui_state_store` 零副作用。
+- **红灯契约**（前红 → 后绿）：
+  - `bridge.rs`：`validate_import_patches_rejects_missing_region_and_text_mismatch`
+  - `session.rs`（`wasm-pack`）：`import_patch_rejects_mismatched_original_text_atomically`
+- **门禁全绿**：core **297** / clippy（core+standalone `--all-targets` + ui native + core+ui wasm32 `--all-targets`）**0 warning** / `wasm:pdf-viewer-ui` + `wasm-pack` **36** / vitest **72 文件 343 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（七）— 同行多样式 `new_runs` 逐 run 写回修复（P1-2B）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-multi-run-style-collapse-on-pdf-write.md`）：

@@ -1013,37 +1013,137 @@ impl EditorSession {
 
     #[wasm_bindgen(js_name = "importPatch")]
     pub fn import_patch(&self, patch_js: JsValue) -> JsValue {
+        use pdf_viewer_core::edit::bridge::validate_import_patches_against_plan;
         use pdf_viewer_core::persistence::models::PersistableRegionPatch;
 
-        if let Some(json_str) = patch_js.as_string() {
-            if let Ok(patches) = serde_json::from_str::<Vec<PersistableRegionPatch>>(&json_str) {
-                for patch in patches {
-                    crate::ui_state_store::apply_patch_with_history(patch);
-                }
-                return ok_empty(true);
+        let patches: Vec<PersistableRegionPatch> = if let Some(json_str) = patch_js.as_string() {
+            if let Ok(list) = serde_json::from_str::<Vec<PersistableRegionPatch>>(&json_str) {
+                list
+            } else if let Ok(single) = serde_json::from_str::<PersistableRegionPatch>(&json_str) {
+                vec![single]
+            } else {
+                return err_response(EditorError::Internal {
+                    message: "invalid patch JSON payload".to_string(),
+                });
             }
-            if let Ok(patch) = serde_json::from_str::<PersistableRegionPatch>(&json_str) {
-                crate::ui_state_store::apply_patch_with_history(patch);
-                return ok_empty(true);
+        } else if let Ok(list) =
+            serde_wasm_bindgen::from_value::<Vec<PersistableRegionPatch>>(patch_js.clone())
+        {
+            list
+        } else {
+            match parse_request::<PersistableRegionPatch>(patch_js, "importPatch") {
+                Ok(single) => vec![single],
+                Err(js) => return js,
             }
-            return err_response(EditorError::Internal {
-                message: "invalid patch JSON payload".to_string(),
+        };
+
+        let validation = crate::page::page_store::with_page_state(|state| {
+            validate_import_patches_against_plan(&patches, state.paint_plan.as_ref())
+        });
+        if let Err(err) = validation {
+            return err_response(err);
+        }
+
+        for patch in patches {
+            crate::ui_state_store::apply_patch_with_history(patch);
+        }
+        ok_empty(true)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[cfg(test)]
+mod import_patch_tests {
+    use super::*;
+    use pdf_viewer_core::models::{
+        BoundingBox, EditorControlStyle, GlyphPaintParagraph, GlyphPaintPlan, GlyphPaintRegion,
+        GlyphPaintRun, LayoutMode, LayoutParagraph, LayoutRole, ParagraphEditContext,
+        ParagraphStyle, SemanticRole,
+    };
+    use pdf_viewer_core::persistence::models::PersistableRegionPatch;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    fn seed_page_zero_plan(paragraph_id: &str, text: &str) {
+        let bbox = BoundingBox {
+            left: 50.0,
+            top: 50.0,
+            right: 300.0,
+            bottom: 80.0,
+        };
+        crate::page::page_store::PAGE_STATE.with(|cell| {
+            let mut state = cell.borrow_mut();
+            state.paint_plan = Some(GlyphPaintPlan {
+                page_index: 0,
+                width: 612.0,
+                height: 792.0,
+                regions: vec![GlyphPaintRegion {
+                    id: "reg-0".to_string(),
+                    kind: LayoutRole::Paragraph,
+                    layout_mode: LayoutMode::Flow,
+                    bbox,
+                    paragraphs: vec![GlyphPaintParagraph {
+                        id: paragraph_id.to_string(),
+                        region_id: "reg-0".to_string(),
+                        bbox,
+                        style: ParagraphStyle::default(),
+                        editor_session: ParagraphEditContext {
+                            anchor_bbox: bbox,
+                            paragraph: LayoutParagraph::default(),
+                        },
+                        control_style: EditorControlStyle::default(),
+                        semantic_role: SemanticRole::None,
+                        runs: vec![GlyphPaintRun {
+                            id: "run-0".to_string(),
+                            text: text.to_string(),
+                            bbox,
+                            ..Default::default()
+                        }],
+                    }],
+                    object_ids: Vec::new(),
+                }],
+                external_objects: Vec::new(),
             });
-        }
+        });
+    }
 
-        if let Ok(patches) = serde_wasm_bindgen::from_value::<Vec<PersistableRegionPatch>>(patch_js.clone()) {
-            for patch in patches {
-                crate::ui_state_store::apply_patch_with_history(patch);
-            }
-            return ok_empty(true);
-        }
+    #[wasm_bindgen_test]
+    fn import_patch_rejects_mismatched_original_text_atomically() {
+        crate::ui_state_store::clear_persistable_patches(true);
+        seed_page_zero_plan("p-1", "Original Text");
 
-        match parse_request::<PersistableRegionPatch>(patch_js, "importPatch") {
-            Ok(patch) => {
-                crate::ui_state_store::apply_patch_with_history(patch);
-                ok_empty(true)
-            }
-            Err(js) => js,
-        }
+        let valid_patch = PersistableRegionPatch {
+            patch_key: "paragraph:0:p-1".to_string(),
+            region_id: "p-1".to_string(),
+            page_index: 0,
+            original_text: "Original Text".to_string(),
+            new_text: "Updated".to_string(),
+            source: "paragraph-region".to_string(),
+            target_indices: vec![1],
+            ..Default::default()
+        };
+        let stale_patch = PersistableRegionPatch {
+            patch_key: "paragraph:0:p-1".to_string(),
+            region_id: "p-1".to_string(),
+            page_index: 0,
+            original_text: "Stale Text That Does Not Match".to_string(),
+            new_text: "Should Not Apply".to_string(),
+            source: "paragraph-region".to_string(),
+            target_indices: vec![1],
+            ..Default::default()
+        };
+
+        let session = EditorSession::new();
+        let batch_json = serde_json::to_string(&vec![valid_patch, stale_patch]).unwrap();
+        let resp_js = session.import_patch(JsValue::from_str(&batch_json));
+        let resp: serde_json::Value = serde_wasm_bindgen::from_value(resp_js).unwrap();
+        assert_eq!(
+            resp.get("ok").and_then(|v| v.as_bool()),
+            Some(false),
+            "importPatch must reject a batch containing mismatched originalText: {resp:?}"
+        );
+        assert!(
+            crate::ui_state_store::collect_persistable_patches().is_empty(),
+            "failed batch importPatch must not partially mutate ui_state_store"
+        );
     }
 }

@@ -311,6 +311,51 @@ fn resolve_target_indices_from_runs(
     collect_object_indices_from_runs(runs, vector_model)
 }
 
+pub fn validate_import_patches_against_plan(
+    patches: &[PersistableRegionPatch],
+    plan: Option<&GlyphPaintPlan>,
+) -> Result<(), crate::edit::editor_types::EditorError> {
+    let Some(plan) = plan else {
+        return Ok(());
+    };
+    let normalize = |text: &str| -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    for patch in patches {
+        if patch.page_index != plan.page_index {
+            continue;
+        }
+        let base_id = edit_target_base_paragraph_id(&patch.region_id);
+        let found = plan
+            .regions
+            .iter()
+            .flat_map(|region| region.paragraphs.iter())
+            .find(|paragraph| paragraph.id == base_id || paragraph.id == patch.region_id);
+        let Some(paragraph) = found else {
+            return Err(crate::edit::editor_types::EditorError::NotFound {
+                entity: "paragraph".to_string(),
+                id: patch.region_id.clone(),
+            });
+        };
+        let expected = normalize(&patch.original_text);
+        if !expected.is_empty() {
+            let actual_runs: String = paragraph
+                .runs
+                .iter()
+                .map(|r| r.text.as_str())
+                .collect::<String>();
+            let actual = normalize(&actual_runs);
+            if !actual.is_empty() && actual != expected {
+                return Err(crate::edit::editor_types::EditorError::InvalidState {
+                    expected,
+                    actual,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +442,41 @@ mod tests {
             patch_p0.patch_key, patch_p1.patch_key,
             "same per-page paragraph id on different pages must generate distinct patch_key values"
         );
+    }
+
+    #[test]
+    fn validate_import_patches_rejects_missing_region_and_text_mismatch() {
+        let plan = make_plan_with_paragraph(0, "p-1", "Original   Text");
+        let ok_patch = PersistableRegionPatch {
+            patch_key: "paragraph:0:p-1".to_string(),
+            region_id: "p-1".to_string(),
+            page_index: 0,
+            original_text: "Original Text".to_string(),
+            new_text: "Updated".to_string(),
+            ..Default::default()
+        };
+        assert!(validate_import_patches_against_plan(&[ok_patch], Some(&plan)).is_ok());
+
+        let missing_patch = PersistableRegionPatch {
+            region_id: "p-missing".to_string(),
+            page_index: 0,
+            original_text: "Original Text".to_string(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_import_patches_against_plan(&[missing_patch], Some(&plan)),
+            Err(crate::edit::editor_types::EditorError::NotFound { .. })
+        ));
+
+        let mismatch_patch = PersistableRegionPatch {
+            region_id: "p-1".to_string(),
+            page_index: 0,
+            original_text: "Stale Text".to_string(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_import_patches_against_plan(&[mismatch_patch], Some(&plan)),
+            Err(crate::edit::editor_types::EditorError::InvalidState { .. })
+        ));
     }
 }
