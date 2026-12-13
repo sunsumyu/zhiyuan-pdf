@@ -1011,30 +1011,54 @@ impl EditorSession {
         }
     }
 
+    fn parse_import_patches(
+        patch_js: JsValue,
+    ) -> Result<Vec<pdf_viewer_core::persistence::models::PersistableRegionPatch>, JsValue> {
+        use pdf_viewer_core::persistence::models::PersistableRegionPatch;
+
+        if let Some(json_str) = patch_js.as_string() {
+            if let Ok(list) = serde_json::from_str::<Vec<PersistableRegionPatch>>(&json_str) {
+                return Ok(list);
+            }
+            if let Ok(single) = serde_json::from_str::<PersistableRegionPatch>(&json_str) {
+                return Ok(vec![single]);
+            }
+            return Err(err_response(EditorError::Internal {
+                message: "invalid patch JSON payload".to_string(),
+            }));
+        }
+        if let Ok(list) =
+            serde_wasm_bindgen::from_value::<Vec<PersistableRegionPatch>>(patch_js.clone())
+        {
+            return Ok(list);
+        }
+        parse_request::<PersistableRegionPatch>(patch_js, "importPatch").map(|single| vec![single])
+    }
+
+    #[wasm_bindgen(js_name = "validatePatch")]
+    pub fn validate_patch(&self, patch_js: JsValue) -> JsValue {
+        use pdf_viewer_core::edit::bridge::validate_import_patches_against_plan;
+
+        let patches = match Self::parse_import_patches(patch_js) {
+            Ok(p) => p,
+            Err(js) => return js,
+        };
+        let validation = crate::page::page_store::with_page_state(|state| {
+            validate_import_patches_against_plan(&patches, state.paint_plan.as_ref())
+        });
+        match validation {
+            Ok(()) => ok_empty(false),
+            Err(err) => err_response(err),
+        }
+    }
+
     #[wasm_bindgen(js_name = "importPatch")]
     pub fn import_patch(&self, patch_js: JsValue) -> JsValue {
         use pdf_viewer_core::edit::bridge::validate_import_patches_against_plan;
-        use pdf_viewer_core::persistence::models::PersistableRegionPatch;
 
-        let patches: Vec<PersistableRegionPatch> = if let Some(json_str) = patch_js.as_string() {
-            if let Ok(list) = serde_json::from_str::<Vec<PersistableRegionPatch>>(&json_str) {
-                list
-            } else if let Ok(single) = serde_json::from_str::<PersistableRegionPatch>(&json_str) {
-                vec![single]
-            } else {
-                return err_response(EditorError::Internal {
-                    message: "invalid patch JSON payload".to_string(),
-                });
-            }
-        } else if let Ok(list) =
-            serde_wasm_bindgen::from_value::<Vec<PersistableRegionPatch>>(patch_js.clone())
-        {
-            list
-        } else {
-            match parse_request::<PersistableRegionPatch>(patch_js, "importPatch") {
-                Ok(single) => vec![single],
-                Err(js) => return js,
-            }
+        let patches = match Self::parse_import_patches(patch_js) {
+            Ok(p) => p,
+            Err(js) => return js,
         };
 
         let validation = crate::page::page_store::with_page_state(|state| {
@@ -1144,6 +1168,32 @@ mod import_patch_tests {
         assert!(
             crate::ui_state_store::collect_persistable_patches().is_empty(),
             "failed batch importPatch must not partially mutate ui_state_store"
+        );
+    }
+
+    #[wasm_bindgen_test]
+    fn validate_patch_preflights_without_mutating_state() {
+        crate::ui_state_store::clear_persistable_patches(true);
+        seed_page_zero_plan("p-1", "Original Text");
+
+        let valid_patch = PersistableRegionPatch {
+            patch_key: "paragraph:0:p-1".to_string(),
+            region_id: "p-1".to_string(),
+            page_index: 0,
+            original_text: "Original Text".to_string(),
+            new_text: "Updated".to_string(),
+            source: "paragraph-region".to_string(),
+            target_indices: vec![1],
+            ..Default::default()
+        };
+        let session = EditorSession::new();
+        let json = serde_json::to_string(&valid_patch).unwrap();
+        let resp_js = session.validate_patch(JsValue::from_str(&json));
+        let resp: serde_json::Value = serde_wasm_bindgen::from_value(resp_js).unwrap();
+        assert_eq!(resp.get("ok").and_then(|v| v.as_bool()), Some(true));
+        assert!(
+            crate::ui_state_store::collect_persistable_patches().is_empty(),
+            "validatePatch must not mutate ui_state_store"
         );
     }
 }

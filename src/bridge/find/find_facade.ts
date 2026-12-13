@@ -63,6 +63,7 @@ export type BatchReplaceRequest = {
     query: string;
     replacement: string;
     caseSensitive: boolean;
+    validateOnly?: boolean;
 };
 
 export type BatchReplaceResult = {

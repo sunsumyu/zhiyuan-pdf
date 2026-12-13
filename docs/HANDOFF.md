@@ -4,6 +4,18 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（九）— 批量替换落地与 `validateOnly` 无副作用预检（P2-2）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-batch-replace-stub-and-validate-only-preflight.md`）：
+  `crates/pdf-viewer-ui/src/editor/search_facade.rs:68-83` 的 `searchFacadeBatchReplace` 长期为空桩（恒返回 0 命中），且批量替换与 `EditorSession::importPatch` 缺少无副作用 `validateOnly` 预检入口。
+- **修复**：
+  - `crates/pdf-viewer-ui/src/editor/search_facade.rs`：`BatchReplaceRequest` 新增 `validate_only: bool`，实现 `execute_batch_replace` 扫描当前页 `paint_plan` 并接入 `apply_region_text_replacements_tx`（`validate_only == true` 时只统计命中与 `touched_pages` 不写 `ui_state_store`）。
+  - `src/bridge/find/find_facade.ts`：`BatchReplaceRequest` 类型同步增加 `validateOnly?: boolean`。
+  - `crates/pdf-viewer-ui/src/editor/editor_api/session.rs`：提取 `parse_import_patches` 并新增 `EditorSession::validatePatch`，复用 `validate_import_patches_against_plan` 提供零副作用预检。
+- **红灯契约**（`wasm-pack`，前红 → 后绿）：
+  `batch_replace_applies_and_supports_validate_only_preflight` / `validate_patch_preflights_without_mutating_state`
+- **门禁全绿**：clippy（core+standalone `--all-targets` + ui native + core+ui wasm32 `--all-targets`）**0 warning** / `wasm:pdf-viewer-ui` + `wasm-pack` **38** / vitest **72 文件 343 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（八）— `importPatch` `originalText` 与目标区域存在性原子校验（P2-1）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-import-patch-missing-original-text-validation.md`）：
