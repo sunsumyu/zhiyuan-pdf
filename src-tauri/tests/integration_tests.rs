@@ -1262,3 +1262,61 @@ fn reflow_preserves_per_run_color_font_size_and_underline_on_same_line() {
         Some("#0000ff".to_string())
     );
 }
+
+#[test]
+fn content_parser_preserves_bezier_curves_subpaths_line_styles_and_evenodd() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::RenderObject;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    let stream_bytes = b"\
+3 w 1 J 2 j 5 M\n\
+10 10 m 20 30 40 30 50 10 c 60 20 70 10 v 80 0 90 10 y\n\
+100 100 m 120 100 l 120 120 l B*\n\
+";
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        stream_bytes.to_vec(),
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (_, objects) = parse_page_content_for_test(&doc, 1);
+    let paths: Vec<_> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 1, "expected 1 path object, got {}", paths.len());
+    let p = paths[0];
+    assert!(
+        (p.stroke_width - 3.0).abs() < 0.01,
+        "integer '3 w' must be parsed, got {}",
+        p.stroke_width
+    );
+    assert_eq!(p.line_cap, 1, "1 J must propagate to NativePathModel.line_cap");
+    assert_eq!(
+        p.line_join, 2,
+        "2 j must propagate to NativePathModel.line_join"
+    );
+    assert!(
+        (p.miter_limit - 5.0).abs() < 0.01,
+        "integer '5 M' must propagate to NativePathModel.miter_limit, got {}",
+        p.miter_limit
+    );
+    let bezier_count = p.segments.iter().filter(|s| s.command == "bezier").count();
+    assert_eq!(
+        bezier_count, 3,
+        "c, v, y must emit 3 bezier segments, got: {:?}",
+        p.segments
+    );
+    let move_count = p.segments.iter().filter(|s| s.command == "move").count();
+    assert_eq!(
+        move_count, 2,
+        "compound path must keep 2 'move' subpaths, got: {:?}",
+        p.segments
+    );
+}

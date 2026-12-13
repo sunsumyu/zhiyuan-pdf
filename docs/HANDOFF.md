@@ -4,6 +4,22 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（十）— PDF 矢量显示准确性修复（Phase 1：Bézier 曲线/多子路径/线样式/`even-odd`）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-pdf-vector-rendering-accuracy-gaps.md`）：
+  ① `content_parser.rs` 缺失三次 Bézier 曲线操作符 `c`/`v`/`y`，`canvas/vector.rs` 也不识别 `"bezier"` 段；
+  ② `font/path.rs:34` `simplify_path_segments` 把后续子路径的 `"move"` 合并成 `"line"`，导致复合图标/镂空图形粘连；
+  ③ `w`/`M` 仅调用 `as_float()` 丢弃整数线宽与斜接限制；未对 `s`/`b`/`b*` 补 `"close"`；`NativePathModel`/`VectorPathObject` 未透传 `line_cap`/`line_join`/`miter_limit`/`even_odd`，`canvas/vector.rs` 恒用 nonzero `fill()`。
+- **修复**：
+  - `src-tauri/src/infrastructure/pdf/font/path.rs`：遇新 `"move"` 先 `flush_poly` 保留多子路径。
+  - `src-tauri/src/infrastructure/pdf/models.rs` & `crates/pdf-viewer-core/src/models/vector.rs`：补齐 `even_odd` 与 `line_cap`/`line_join`/`miter_limit`（均 `#[serde(default)]`）。
+  - `src-tauri/src/infrastructure/pdf/pdf_read/content_parser.rs`：实现 `c`/`v`/`y`（含 `current_point` 追踪与 CTM 变换）、`w`/`M` 兼容整数、`s`/`b`/`b*` 补 `"close"`、记录 `even_odd` 与线样式。
+  - `crates/pdf-viewer-ui/Cargo.toml` & `src/render/canvas/vector.rs`：启用 `web-sys::CanvasWindingRule`，绘制 `"bezier"`、`set_line_cap`/`set_line_join`/`set_miter_limit` 与 `Evenodd` 填充规则。
+- **红灯契约**（前红 → 后绿）：
+  - `path.rs`：`simplify_path_segments_preserves_multiple_subpaths_and_bezier`
+  - `integration_tests.rs`：`content_parser_preserves_bezier_curves_subpaths_line_styles_and_evenodd`
+- **门禁全绿**：`pdf-viewer-standalone` unit **152** + integration **28** / core **297** / clippy（core+standalone `--all-targets` + ui native + core+ui wasm32 `--all-targets`）**0 warning** / `wasm:pdf-viewer-ui` + `wasm-pack` **38** / vitest **72 文件 343 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（九）— 批量替换落地与 `validateOnly` 无副作用预检（P2-2）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-batch-replace-stub-and-validate-only-preflight.md`）：

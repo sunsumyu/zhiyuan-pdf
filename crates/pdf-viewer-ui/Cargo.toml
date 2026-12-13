@@ -24,7 +24,7 @@ wasm-bindgen = { workspace = true }
 js-sys = "0.3"
 wasm-bindgen-futures = "0.4"
 console_error_panic_hook = "0.1"
-web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "console", "CssStyleDeclaration", "Document", "DomRect", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlImageElement", "ImageBitmap", "Node", "TextMetrics", "Window", "ContextAttributes2d", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d"] }
+web-sys = { version = "0.3", features = ["CanvasRenderingContext2d", "CanvasWindingRule", "console", "CssStyleDeclaration", "Document", "DomRect", "Element", "HtmlCanvasElement", "HtmlElement", "HtmlImageElement", "ImageBitmap", "Node", "TextMetrics", "Window", "ContextAttributes2d", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"

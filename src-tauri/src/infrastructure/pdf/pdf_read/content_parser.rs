@@ -22,6 +22,7 @@ pub fn parse_content_stream(
 ) -> Result<(), String> {
     let mut state_stack = Vec::new();
     let mut current_segments = Vec::new();
+    let mut current_point: Option<[f32; 2]> = None;
 
     for op in &content.operations {
         let op_str = op.operator.as_str();
@@ -40,7 +41,11 @@ pub fn parse_content_stream(
                 }
             }
             "w" => {
-                if let Some(w) = op.operands.first().and_then(|o| o.as_float().ok()) {
+                if let Some(w) = op.operands.first().and_then(|o| {
+                    o.as_float()
+                        .ok()
+                        .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                }) {
                     state.line_width = w;
                 }
             }
@@ -55,7 +60,11 @@ pub fn parse_content_stream(
                 }
             }
             "M" => {
-                if let Some(v) = op.operands.first().and_then(|o| o.as_float().ok()) {
+                if let Some(v) = op.operands.first().and_then(|o| {
+                    o.as_float()
+                        .ok()
+                        .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                }) {
                     state.miter_limit = v;
                 }
             }
@@ -178,10 +187,12 @@ pub fn parse_content_stream(
             "W" | "W*" => { /* clipping intent only - keep segments for next op */ }
             "n" => {
                 current_segments.clear();
+                current_point = None;
             }
             "m" => {
                 if let Ok(p) = operands_to_f32(&op.operands) {
                     if p.len() >= 2 {
+                        current_point = Some([p[0], p[1]]);
                         let pt = state.text.transform_point(p[0], p[1]);
                         current_segments.push(PathSegment {
                             command: "move".into(),
@@ -193,10 +204,53 @@ pub fn parse_content_stream(
             "l" => {
                 if let Ok(p) = operands_to_f32(&op.operands) {
                     if p.len() >= 2 {
+                        current_point = Some([p[0], p[1]]);
                         let pt = state.text.transform_point(p[0], p[1]);
                         current_segments.push(PathSegment {
                             command: "line".into(),
                             points: vec![[pt[0], pt[1]]],
+                        });
+                    }
+                }
+            }
+            "c" => {
+                if let Ok(p) = operands_to_f32(&op.operands) {
+                    if p.len() >= 6 {
+                        let c1 = state.text.transform_point(p[0], p[1]);
+                        let c2 = state.text.transform_point(p[2], p[3]);
+                        let end = state.text.transform_point(p[4], p[5]);
+                        current_point = Some([p[4], p[5]]);
+                        current_segments.push(PathSegment {
+                            command: "bezier".into(),
+                            points: vec![[c1[0], c1[1]], [c2[0], c2[1]], [end[0], end[1]]],
+                        });
+                    }
+                }
+            }
+            "v" => {
+                if let Ok(p) = operands_to_f32(&op.operands) {
+                    if p.len() >= 4 {
+                        let cp = current_point.unwrap_or([p[0], p[1]]);
+                        let c1 = state.text.transform_point(cp[0], cp[1]);
+                        let c2 = state.text.transform_point(p[0], p[1]);
+                        let end = state.text.transform_point(p[2], p[3]);
+                        current_point = Some([p[2], p[3]]);
+                        current_segments.push(PathSegment {
+                            command: "bezier".into(),
+                            points: vec![[c1[0], c1[1]], [c2[0], c2[1]], [end[0], end[1]]],
+                        });
+                    }
+                }
+            }
+            "y" => {
+                if let Ok(p) = operands_to_f32(&op.operands) {
+                    if p.len() >= 4 {
+                        let c1 = state.text.transform_point(p[0], p[1]);
+                        let end = state.text.transform_point(p[2], p[3]);
+                        current_point = Some([p[2], p[3]]);
+                        current_segments.push(PathSegment {
+                            command: "bezier".into(),
+                            points: vec![[c1[0], c1[1]], [end[0], end[1]], [end[0], end[1]]],
                         });
                     }
                 }
@@ -209,6 +263,7 @@ pub fn parse_content_stream(
                 if let Ok(p) = operands_to_f32(&op.operands) {
                     if p.len() >= 4 {
                         let (x, y, w, h) = (p[0], p[1], p[2], p[3]);
+                        current_point = Some([x, y]);
                         let p1 = state.text.transform_point(x, y);
                         let p2 = state.text.transform_point(x + w, y);
                         let p3 = state.text.transform_point(x + w, y + h);
@@ -407,7 +462,16 @@ pub fn parse_content_stream(
             }
             "S" | "s" | "f" | "F" | "f*" | "B" | "b" | "B*" | "b*" => {
                 *obj_counter += 1;
+                current_point = None;
                 if !current_segments.is_empty() {
+                    let close_path = matches!(op_str, "s" | "b" | "b*");
+                    if close_path {
+                        current_segments.push(PathSegment {
+                            command: "close".into(),
+                            points: vec![],
+                        });
+                    }
+                    let even_odd = op_str.ends_with('*');
                     let fill =
                         op_str.to_lowercase().contains('f') || op_str.to_lowercase().contains('b');
                     let stroke =
@@ -441,6 +505,10 @@ pub fn parse_content_stream(
                         fill,
                         stroke,
                         stroke_width: state.line_width,
+                        line_cap: state.line_cap,
+                        line_join: state.line_join,
+                        miter_limit: state.miter_limit,
+                        even_odd,
                         z_index: *obj_counter,
                         ..Default::default()
                     }));

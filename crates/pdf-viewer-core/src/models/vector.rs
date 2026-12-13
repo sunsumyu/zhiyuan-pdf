@@ -25,6 +25,14 @@ pub struct VectorPathObject {
     #[serde(default)]
     pub stroke_width: f32,
     #[serde(default)]
+    pub line_cap: u8,
+    #[serde(default)]
+    pub line_join: u8,
+    #[serde(default)]
+    pub miter_limit: f32,
+    #[serde(default)]
+    pub even_odd: bool,
+    #[serde(default)]
     pub z_index: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill_color_index: Option<u8>,
@@ -157,6 +165,10 @@ mod tests {
             fill,
             stroke,
             stroke_width: 1.0,
+            line_cap: 0,
+            line_join: 0,
+            miter_limit: 0.0,
+            even_odd: false,
             z_index: 0,
             fill_color_index: None,
             stroke_color_index: None,

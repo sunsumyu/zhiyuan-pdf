@@ -82,6 +82,19 @@ impl CanvasRenderer {
         }
         self.ctx.save();
         self.ctx.set_line_width(path.stroke_width.max(0.4) as f64);
+        self.ctx.set_line_cap(match path.line_cap {
+            1 => "round",
+            2 => "square",
+            _ => "butt",
+        });
+        self.ctx.set_line_join(match path.line_join {
+            1 => "round",
+            2 => "bevel",
+            _ => "miter",
+        });
+        if path.miter_limit > 0.0 {
+            self.ctx.set_miter_limit(path.miter_limit as f64);
+        }
         self.ctx.begin_path();
         for seg in &path.segments {
             match seg.command.as_str() {
@@ -95,6 +108,21 @@ impl CanvasRenderer {
                         self.ctx.line_to(x as f64, y as f64);
                     }
                 }
+                "bezier" => {
+                    if seg.points.len() >= 3 {
+                        let [c1x, c1y] = seg.points[0];
+                        let [c2x, c2y] = seg.points[1];
+                        let [ex, ey] = seg.points[2];
+                        self.ctx.bezier_curve_to(
+                            c1x as f64,
+                            c1y as f64,
+                            c2x as f64,
+                            c2y as f64,
+                            ex as f64,
+                            ey as f64,
+                        );
+                    }
+                }
                 "close" => self.ctx.close_path(),
                 _ => {}
             }
@@ -102,7 +130,12 @@ impl CanvasRenderer {
         if path.fill {
             if let Some(color) = &path.fill_color {
                 self.ctx.set_fill_style_str(color);
-                self.ctx.fill();
+                if path.even_odd {
+                    self.ctx
+                        .fill_with_canvas_winding_rule(web_sys::CanvasWindingRule::Evenodd);
+                } else {
+                    self.ctx.fill();
+                }
             }
         }
         if path.stroke {

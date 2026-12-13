@@ -123,6 +123,8 @@ pub struct NativePathModel {
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub line_join: u8,
     pub miter_limit: f32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub even_odd: bool,
     #[serde(default = "default_alpha", skip_serializing_if = "is_default_alpha")]
     pub alpha: f32,
     pub z_index: usize,
@@ -155,6 +157,7 @@ impl Default for NativePathModel {
             line_cap: 0,
             line_join: 0,
             miter_limit: 0.0,
+            even_odd: false,
             alpha: default_alpha(),
             z_index: 0,
             fill_color_index: None,

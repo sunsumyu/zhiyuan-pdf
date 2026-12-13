@@ -31,8 +31,15 @@ pub fn simplify_path_segments(segments: Vec<PathSegment>, epsilon: f32) -> Vec<P
     };
 
     for seg in segments {
-        if seg.command == "move" || seg.command == "line" {
-            current_poly.push(seg.points[0]);
+        if seg.command == "move" {
+            flush_poly(&mut current_poly, &mut result);
+            if let Some(&pt) = seg.points.first() {
+                current_poly.push(pt);
+            }
+        } else if seg.command == "line" {
+            if let Some(&pt) = seg.points.first() {
+                current_poly.push(pt);
+            }
         } else {
             flush_poly(&mut current_poly, &mut result);
             result.push(seg);
@@ -78,4 +85,48 @@ fn perpendicular_distance(p: [f32; 2], p1: [f32; 2], p2: [f32; 2]) -> f32 {
         return ((x - x1).powi(2) + (y - y1).powi(2)).sqrt();
     }
     (dy * x - dx * y + x2 * y1 - y2 * x1).abs() / den
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn simplify_path_segments_preserves_multiple_subpaths_and_bezier() {
+        let segs = vec![
+            PathSegment {
+                command: "move".into(),
+                points: vec![[0.0, 0.0]],
+            },
+            PathSegment {
+                command: "line".into(),
+                points: vec![[10.0, 0.0]],
+            },
+            PathSegment {
+                command: "move".into(),
+                points: vec![[20.0, 20.0]],
+            },
+            PathSegment {
+                command: "line".into(),
+                points: vec![[30.0, 20.0]],
+            },
+            PathSegment {
+                command: "bezier".into(),
+                points: vec![[35.0, 25.0], [40.0, 25.0], [45.0, 20.0]],
+            },
+            PathSegment {
+                command: "close".into(),
+                points: vec![],
+            },
+        ];
+
+        let out = simplify_path_segments(segs, 0.1);
+        let move_count = out.iter().filter(|s| s.command == "move").count();
+        assert_eq!(
+            move_count, 2,
+            "second subpath 'move' must not be merged into a 'line': {out:?}"
+        );
+        assert!(out.iter().any(|s| s.command == "bezier"));
+        assert!(out.iter().any(|s| s.command == "close"));
+    }
 }
