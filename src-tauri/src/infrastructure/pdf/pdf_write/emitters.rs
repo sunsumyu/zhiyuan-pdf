@@ -90,7 +90,7 @@ pub(crate) fn emit_text_line_ops(
     let underline = if run.is_underline && adj_width > 0.0 {
         Some(UnderlineSpec {
             x: adj_tx,
-            y: adj_ty + (adj_font_size * 0.12),
+            y: adj_ty - (adj_font_size * 0.12),
             width: adj_width,
             stroke_width: (adj_font_size * 0.055).max(0.6),
             color: run.color.clone(),
@@ -127,27 +127,15 @@ pub(crate) fn emit_underline_ops(spec: &UnderlineSpec) -> Vec<lopdf::content::Op
     ops
 }
 
-/// Emit the full deferred-text block: graphics state setup, text lines, underlines, teardown.
-/// `page_height` drives the Y-flip cm matrix; `user_unit` scales coordinates.
+/// Emit the full deferred-text block in native PDF Y-Up user space:
+/// graphics state setup, text lines, underlines, teardown. `user_unit` scales coordinates.
 pub(crate) fn emit_deferred_text_block(
     lines: &[PersistedTextLinePlan],
-    page_height: f32,
     user_unit: f32,
 ) -> Vec<lopdf::content::Operation> {
     let mut ops = vec![
-        // Graphics state: save, flip-Y, reset char/word spacing + horizontal scaling, begin text.
+        // Graphics state: save, reset char/word spacing + horizontal scaling, begin text.
         lopdf::content::Operation::new("q", vec![]),
-        lopdf::content::Operation::new(
-            "cm",
-            vec![
-                Object::Real(1.0),
-                Object::Real(0.0),
-                Object::Real(0.0),
-                Object::Real(-1.0),
-                Object::Real(0.0),
-                Object::Real(page_height),
-            ],
-        ),
         lopdf::content::Operation::new("Tc", vec![Object::Real(0.0)]),
         lopdf::content::Operation::new("Tw", vec![Object::Real(0.0)]),
         lopdf::content::Operation::new("Tz", vec![Object::Real(100.0)]),

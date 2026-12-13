@@ -20,7 +20,6 @@ pub(crate) use reflow::{
 use crate::infrastructure::pdf::font::ResourceCache;
 use crate::infrastructure::pdf::models::*;
 use crate::infrastructure::pdf::pdf_read::read_resources;
-use crate::infrastructure::pdf::pdf_utils;
 use lopdf::{content::Content, Dictionary, Document, Object, Stream};
 use std::collections::HashMap;
 
@@ -180,8 +179,6 @@ impl PdfDocExt for Document {
         let mut res_cache = ResourceCache::new();
 
         let _page_dict = self.get_dictionary(page_id).map_err(|e| e.to_string())?;
-        let page_size = pdf_utils::read_page_size(self, page_id);
-        let page_height = page_size.effective_height();
 
         let content_data = self
             .get_page_content(page_id)
@@ -221,7 +218,6 @@ impl PdfDocExt for Document {
             &flat_resources,
             &mut res_cache,
             &cluster_map,
-            page_height,
             &mut obj_counter,
             &mut state,
             &mut deferred_lines,
@@ -236,7 +232,6 @@ impl PdfDocExt for Document {
         if !deferred_lines.is_empty() {
             content.operations.extend(emit_deferred_text_block(
                 &deferred_lines,
-                page_height,
                 user_unit,
             ));
         }

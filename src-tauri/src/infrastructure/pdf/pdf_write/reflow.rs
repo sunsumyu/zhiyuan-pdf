@@ -13,7 +13,6 @@ use crate::infrastructure::pdf::models::*;
 use crate::infrastructure::pdf::pdf_read::{operands_to_f32, read_resources, FlatResources};
 use crate::infrastructure::pdf::text_state::TextState;
 use lopdf::{content::Content, Document, Object, StringFormat};
-use pdf_viewer_core::geometry::coordinate_transform::PdfCoordinateSpace;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -429,7 +428,6 @@ pub(crate) fn patch_atomic_reflow_recursive(
     resources: &FlatResources,
     res_cache: &mut ResourceCache,
     cluster_map: &HashMap<usize, ReflowCluster>,
-    page_height: f32,
     obj_counter: &mut usize,
     state: &mut PdfTextState,
     deferred_lines: &mut Vec<PersistedTextLinePlan>,
@@ -496,8 +494,7 @@ pub(crate) fn patch_atomic_reflow_recursive(
                             (trm[0].powi(2) + trm[1].powi(2)).sqrt(),
                             (trm[2].powi(2) + trm[3].powi(2)).sqrt(),
                         );
-                        let (ax, ay) =
-                            (trm[4], PdfCoordinateSpace::normalize_y(trm[5], page_height));
+                        let (ax, ay_pdf) = (trm[4], trm[5]);
                         let first_base = layout
                             .lines
                             .first()
@@ -505,7 +502,8 @@ pub(crate) fn patch_atomic_reflow_recursive(
                             .unwrap_or(state.text.font_size);
 
                         for (idx, line) in layout.lines.iter().enumerate() {
-                            let ly = ay + patch.displacement_y.unwrap_or(0.0)
+                            let ly = ay_pdf
+                                - patch.displacement_y.unwrap_or(0.0)
                                 - ((line.baseline_y - first_base) * psy);
                             let lx = ax + (line.offset_x * psx);
                             deferred_lines.push(PersistedTextLinePlan {
@@ -599,7 +597,6 @@ pub(crate) fn patch_atomic_reflow_recursive(
                                                 &sub_res,
                                                 res_cache,
                                                 cluster_map,
-                                                page_height,
                                                 obj_counter,
                                                 &mut sub_state,
                                                 deferred_lines,
@@ -656,7 +653,6 @@ mod reflow_tests {
             &resources,
             &mut res_cache,
             &cluster_map,
-            1000.0,
             &mut obj_counter,
             &mut state,
             &mut deferred,

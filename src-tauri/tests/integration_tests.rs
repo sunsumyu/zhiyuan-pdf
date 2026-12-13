@@ -529,3 +529,215 @@ fn cross_page_batch_text_reflow_writes_each_patch_to_its_own_page() {
         "page 2 must receive BetaTwo and mute Page2; got: {page2_text:?}"
     );
 }
+
+fn parse_page_content_for_test(
+    doc: &lopdf::Document,
+    page_num: u32,
+) -> (
+    Vec<pdf_viewer_standalone::infrastructure::pdf::models::StyledRun>,
+    Vec<pdf_viewer_standalone::infrastructure::pdf::models::RenderObject>,
+) {
+    use pdf_viewer_standalone::infrastructure::pdf::font::ResourceCache;
+    use pdf_viewer_standalone::infrastructure::pdf::pdf_read::{
+        parse_content_stream, read_resources, GraphicsState,
+    };
+
+    let page_id = *doc.get_pages().get(&page_num).expect("page exists");
+    let raw = doc.get_page_content(page_id).expect("page content bytes");
+    let content = lopdf::content::Content::decode(&raw).expect("decode content stream");
+    let resources = read_resources(doc, page_id);
+    let mut cache = ResourceCache::new();
+    let mut objects = Vec::new();
+    let mut text_runs = Vec::new();
+    let mut obj_counter = 0usize;
+    parse_content_stream(
+        doc,
+        &content,
+        &resources,
+        &mut cache,
+        GraphicsState::default(),
+        &mut objects,
+        &mut text_runs,
+        &mut obj_counter,
+    )
+    .expect("parse content stream");
+    (text_runs, objects)
+}
+
+#[test]
+fn reflow_emits_upright_text_matrix_and_downward_multiline_baselines() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::TextReflowPatch;
+
+    let mut doc = build_test_doc();
+    doc.apply_batch_reflow_to_doc(
+        1,
+        &[TextReflowPatch {
+            page_index: 0,
+            target_indices: vec![1],
+            new_text: "FirstLine SecondLine".to_string(),
+            new_runs: None,
+            alignment: None,
+            line_height: Some(1.2),
+            displacement_y: None,
+            wrap_width: Some(250.0),
+            char_spacing: 0.0,
+            horizontal_scaling: 100.0,
+        }],
+    )
+    .expect("apply multiline reflow");
+
+    let (runs, _) = parse_page_content_for_test(&doc, 1);
+    let visible: Vec<_> = runs.into_iter().filter(|r| !r.text.is_empty()).collect();
+    assert_eq!(
+        visible.len(),
+        2,
+        "expected 2 wrapped lines, got: {visible:?}"
+    );
+    for run in &visible {
+        assert!(
+            run.d > 0.0,
+            "deferred text run {:?} must have upright PDF text matrix (d > 0), got d={}",
+            run.text,
+            run.d
+        );
+    }
+
+    let first = &visible[0];
+    let second = &visible[1];
+    assert!(
+        (first.ty - 700.0).abs() < 0.5,
+        "first line baseline must stay at PDF Y-Up 700.0, got {}",
+        first.ty
+    );
+    assert!(
+        second.ty < first.ty,
+        "second line must sit BELOW first line in PDF Y-Up (second.ty={} < first.ty={})",
+        second.ty,
+        first.ty
+    );
+    assert!(
+        ((first.ty - second.ty) - (24.0 * 1.2)).abs() < 1.0,
+        "expected line advance ~28.8pt, got {}",
+        first.ty - second.ty
+    );
+}
+
+#[test]
+fn reflow_emits_underline_below_baseline_in_pdf_y_up() {
+    use pdf_viewer_core::models::{LayoutRun, RunStyle};
+    use pdf_viewer_standalone::infrastructure::pdf::models::{RenderObject, TextReflowPatch};
+
+    let mut doc = build_test_doc();
+    let underlined_run = LayoutRun {
+        id: "r-ul".to_string(),
+        text: "Underlined".to_string(),
+        style: RunStyle {
+            font_name: "Helvetica".to_string(),
+            font_size: 24.0,
+            color: "#000000".to_string(),
+            is_bold: false,
+            is_italic: false,
+            is_underline: true,
+            char_spacing: 0.0,
+            scale_x: 1.0,
+        },
+        ..Default::default()
+    };
+
+    doc.apply_batch_reflow_to_doc(
+        1,
+        &[TextReflowPatch {
+            page_index: 0,
+            target_indices: vec![1],
+            new_text: "Underlined".to_string(),
+            new_runs: Some(vec![underlined_run]),
+            alignment: None,
+            line_height: Some(1.2),
+            displacement_y: None,
+            wrap_width: Some(240.0),
+            char_spacing: 0.0,
+            horizontal_scaling: 100.0,
+        }],
+    )
+    .expect("apply underlined reflow");
+
+    let (runs, objects) = parse_page_content_for_test(&doc, 1);
+    let visible: Vec<_> = runs.into_iter().filter(|r| !r.text.is_empty()).collect();
+    assert_eq!(visible.len(), 1);
+    assert!(
+        visible[0].d > 0.0,
+        "underlined text run must be upright (d > 0), got d={}",
+        visible[0].d
+    );
+    assert!((visible[0].ty - 700.0).abs() < 0.5);
+
+    let underline_ys: Vec<f32> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => p
+                .segments
+                .iter()
+                .find(|s| s.command == "line")
+                .and_then(|s| s.points.first().map(|pt| pt[1])),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        !underline_ys.is_empty(),
+        "expected underline path object to be emitted"
+    );
+    let path_y = underline_ys[0];
+    assert!(
+        path_y < visible[0].ty && ((visible[0].ty - path_y) - (24.0 * 0.12)).abs() < 0.5,
+        "underline must sit ~2.88pt below baseline 700.0 in PDF Y-Up, got path_y={path_y}"
+    );
+}
+
+#[test]
+fn reflow_emits_upright_text_when_source_stream_uses_y_flip_cm() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::TextReflowPatch;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    let flipped_stream = b"1 0 0 -1 0 792 cm\nBT\n/F1 24 Tf\n1 0 0 -1 100 92 Tm\n(Hello) Tj\nET\n";
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        flipped_stream.to_vec(),
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    doc.apply_batch_reflow_to_doc(
+        1,
+        &[TextReflowPatch {
+            page_index: 0,
+            target_indices: vec![1],
+            new_text: "FirstLine SecondLine".to_string(),
+            new_runs: None,
+            alignment: None,
+            line_height: Some(1.2),
+            displacement_y: None,
+            wrap_width: Some(250.0),
+            char_spacing: 0.0,
+            horizontal_scaling: 100.0,
+        }],
+    )
+    .expect("apply reflow on y-flipped source");
+
+    let (runs, _) = parse_page_content_for_test(&doc, 1);
+    let visible: Vec<_> = runs.into_iter().filter(|r| !r.text.is_empty()).collect();
+    assert_eq!(visible.len(), 2);
+    assert!(visible[0].d > 0.0 && visible[1].d > 0.0);
+    assert!(
+        (visible[0].ty - 700.0).abs() < 0.5,
+        "line 0 baseline must land at 700.0, got {}",
+        visible[0].ty
+    );
+    assert!(
+        visible[1].ty < visible[0].ty,
+        "line 1 must sit below line 0 in PDF Y-Up: {} < {}",
+        visible[1].ty,
+        visible[0].ty
+    );
+}

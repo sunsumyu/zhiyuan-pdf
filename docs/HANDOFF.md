@@ -4,6 +4,18 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（二）— PDF 写回 Y 轴倒字与多行向上堆叠修复（P0-2）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-pdf-write-inverted-y-matrix-and-upward-multiline.md`）：
+  ① `emit_deferred_text_block`（`emitters.rs:140-150`）在延迟块开头压入 `1 0 0 -1 0 page_height cm` 翻转 Y 轴，而 `emit_text_line_ops` 发出的 `Tm` 垂直分量为 `+1.0`，合成 `Trm[3] = -1.0 < 0`，在标准第三方阅读器中文字上下倒置（纸鸢读路径靠 `trm[3].abs()` 掩盖）；
+  ② `reflow.rs:500, 508-509` 先用 `normalize_y` 转 Y-Down 再减去 Y-Down 行距，叠加 `cm` 翻转后导致第 2 行落回第 1 行上方；下划线纵坐标也相应反转在 `adj_ty + font_size * 0.12`。
+- **修复**：
+  - `emitters.rs`：移除延迟块的 Y-flip `cm` 及 `page_height` 形参，保持正立 `Tm [h_scale, 0, 0, 1.0, adj_tx, adj_ty]`，下划线纵坐标改为 `adj_ty - adj_font_size * 0.12`。
+  - `reflow.rs` & `pdf_write/mod.rs`：直接在 PDF 原生 Y-Up 空间取 `ay_pdf = trm[5]`，按 `ay_pdf - displacement_y - (baseline_y - first_base) * psy` 向下递减排列多行（自动兼容源流是否自带翻转 `cm`）。
+- **红灯契约**（`src-tauri/tests/integration_tests.rs`，前红 → 后绿）：
+  `reflow_emits_upright_text_matrix_and_downward_multiline_baselines` / `reflow_emits_underline_below_baseline_in_pdf_y_up` / `reflow_emits_upright_text_when_source_stream_uses_y_flip_cm`。
+- **门禁全绿**：`pdf-viewer-standalone` unit **146** + integration **21**（18+3） / core **296** / clippy（core+standalone `--all-targets`）**0 warning** / vitest **71 文件 341 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13 — 跨页文本编辑与保存丢数据修复（P0-1）
 
 - **三层根因**（详见 `docs/bug-postmortems/2026-12-13-cross-page-edit-and-save-data-loss.md`）：
