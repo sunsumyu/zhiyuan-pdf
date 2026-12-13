@@ -4,6 +4,17 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（七）— 同行多样式 `new_runs` 逐 run 写回修复（P1-2B）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-multi-run-style-collapse-on-pdf-write.md`）：
+  `reflow.rs:535-556` 对每个 `VisualLine` 仅发射一个 `PersistedTextLinePlan`，将同行多个 `LayoutRun` 折叠为首个 run 的颜色、整行 `font_size` 与整行 `any(is_underline)`；同时 `layout.rs:46-48` 测宽闭包忽略 `run.style.font_size`。
+- **修复**：
+  - `src-tauri/src/infrastructure/pdf/font/layout.rs`：测宽闭包优先使用 `run.style.font_size`（`> 0.0` 时）。
+  - `src-tauri/src/infrastructure/pdf/pdf_write/reflow.rs`：遍历 `line.runs` 按每个非空 run 独立发射 `PersistedTextLinePlan`（精确计算 `tx = lx + run.origin_x * psx`、`width = active_font.resolve_text_width(...) * psx`、各自 `font_size`/`color`/`is_underline`），并使用单调递增 `run_seq` 避免 `emit_deferred_text_block` 的 `(patch_idx, line_seq)` 去重丢弃同行后续 run。
+- **红灯契约**（`src-tauri/tests/integration_tests.rs`，前红 → 后绿）：
+  `reflow_preserves_per_run_color_font_size_and_underline_on_same_line`
+- **门禁全绿**：`pdf-viewer-standalone` unit **151** + integration **27** / core **296** / clippy（core+standalone `--all-targets`）**0 warning** / vitest **72 文件 343 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（六）— 缺失 `/ToUnicode` 的 Type0/符号字体 `can_encode` 守卫（P1-2A）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-parsed-font-can-encode-without-tounicode.md`）：

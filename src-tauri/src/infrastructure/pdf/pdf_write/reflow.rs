@@ -232,21 +232,13 @@ pub(crate) fn apply_text_state_op(
 
 // ── Visual line helpers ─────────────────────────────────────────
 
-pub(crate) fn resolve_line_color(
-    line: &pdf_viewer_core::geometry::layout_engine::VisualLine,
-) -> String {
-    line.runs
-        .iter()
-        .find(|r| !r.text.is_empty())
-        .map(|r| r.style.color.clone())
-        .filter(|c| !c.trim().is_empty())
-        .unwrap_or_else(|| "#000000".to_string())
-}
-
-pub(crate) fn resolve_line_underline(
-    line: &pdf_viewer_core::geometry::layout_engine::VisualLine,
-) -> bool {
-    line.runs.iter().any(|r| r.style.is_underline)
+pub(crate) fn resolve_run_color(run: &pdf_viewer_core::models::LayoutRun) -> String {
+    let trimmed = run.style.color.trim();
+    if trimmed.is_empty() {
+        "#000000".to_string()
+    } else {
+        run.style.color.clone()
+    }
 }
 
 // ── Content-stream walkers ──────────────────────────────────────
@@ -532,27 +524,45 @@ pub(crate) fn patch_atomic_reflow_recursive(
                             .map(|l| l.baseline_y)
                             .unwrap_or(state.text.font_size);
 
-                        for (idx, line) in layout.lines.iter().enumerate() {
+                        let mut run_seq = 0usize;
+                        for line in &layout.lines {
                             let ly = ay_pdf
                                 - patch.displacement_y.unwrap_or(0.0)
                                 - ((line.baseline_y - first_base) * psy);
                             let lx = ax + (line.offset_x * psx);
-                            deferred_lines.push(PersistedTextLinePlan {
-                                font_alias: font_info.font_alias.clone(),
-                                font_size: state.text.font_size * psy,
-                                encoded_bytes: font_info.encode_text(&line.text)?,
-                                tx: lx,
-                                ty: ly,
-                                width: line.width * psx,
-                                color: resolve_line_color(line),
-                                is_underline: resolve_line_underline(line),
-                                horizontal_scaling: effective_h_scaling
-                                    * state.text.horizontal_scaling
-                                    / 100.0,
-                                render_mode: state.text.render_mode,
-                                patch_idx: target_idx,
-                                line_seq: idx,
-                            });
+                            for run in &line.runs {
+                                if run.text.is_empty() {
+                                    continue;
+                                }
+                                let run_font_size = if run.style.font_size > 0.0 {
+                                    run.style.font_size
+                                } else {
+                                    state.text.font_size
+                                };
+                                let run_width = active_font.resolve_text_width(
+                                    &run.text,
+                                    run_font_size,
+                                    effective_char_spacing,
+                                    effective_h_scaling,
+                                );
+                                deferred_lines.push(PersistedTextLinePlan {
+                                    font_alias: font_info.font_alias.clone(),
+                                    font_size: run_font_size * psy,
+                                    encoded_bytes: font_info.encode_text(&run.text)?,
+                                    tx: lx + (run.origin_x * psx),
+                                    ty: ly,
+                                    width: run_width * psx,
+                                    color: resolve_run_color(run),
+                                    is_underline: run.style.is_underline,
+                                    horizontal_scaling: effective_h_scaling
+                                        * state.text.horizontal_scaling
+                                        / 100.0,
+                                    render_mode: state.text.render_mode,
+                                    patch_idx: target_idx,
+                                    line_seq: run_seq,
+                                });
+                                run_seq += 1;
+                            }
                         }
                         modified = true;
                     }

@@ -960,7 +960,7 @@ fn embedded_fallback_font_is_subsetted_and_flate_compressed() {
             alignment: None,
             line_height: Some(1.2),
             displacement_y: None,
-            wrap_width: Some(300.0),
+            wrap_width: Some(144.0),
             char_spacing: 0.0,
             horizontal_scaling: 100.0,
         }],
@@ -1155,5 +1155,110 @@ fn type0_without_tounicode_falls_back_to_system_font_instead_of_corrupting_ascii
     assert!(
         visible.contains("Hello"),
         "re-parsed output must decode 'Hello' cleanly via embedded ToUnicode, got: {visible:?}"
+    );
+}
+
+#[test]
+fn reflow_preserves_per_run_color_font_size_and_underline_on_same_line() {
+    use pdf_viewer_core::models::{LayoutRun, RunStyle};
+    use pdf_viewer_standalone::infrastructure::pdf::models::{RenderObject, TextReflowPatch};
+
+    let mut doc = build_test_doc();
+    let run1 = LayoutRun {
+        id: "r1".to_string(),
+        text: "Red ".to_string(),
+        style: RunStyle {
+            font_name: "Helvetica".to_string(),
+            font_size: 16.0,
+            color: "#ff0000".to_string(),
+            is_bold: false,
+            is_italic: false,
+            is_underline: false,
+            char_spacing: 0.0,
+            scale_x: 1.0,
+        },
+        ..Default::default()
+    };
+    let run2 = LayoutRun {
+        id: "r2".to_string(),
+        text: "Blue".to_string(),
+        style: RunStyle {
+            font_name: "Helvetica".to_string(),
+            font_size: 20.0,
+            color: "#0000ff".to_string(),
+            is_bold: false,
+            is_italic: false,
+            is_underline: true,
+            char_spacing: 0.0,
+            scale_x: 1.0,
+        },
+        ..Default::default()
+    };
+
+    doc.apply_batch_reflow_to_doc(
+        1,
+        &[TextReflowPatch {
+            page_index: 0,
+            target_indices: vec![1],
+            new_text: "Red Blue".to_string(),
+            new_runs: Some(vec![run1, run2]),
+            alignment: None,
+            line_height: Some(1.2),
+            displacement_y: None,
+            wrap_width: Some(144.0),
+            char_spacing: 0.0,
+            horizontal_scaling: 100.0,
+        }],
+    )
+    .expect("apply multi-run reflow");
+
+    let (runs, objects) = parse_page_content_for_test(&doc, 1);
+    let visible: Vec<_> = runs.into_iter().filter(|r| !r.text.is_empty()).collect();
+    assert_eq!(
+        visible.len(),
+        2,
+        "multi-run line must emit 2 styled runs rather than collapsing into 1: {visible:?}"
+    );
+    assert_eq!(visible[0].text, "Red ");
+    assert_eq!(visible[0].color.to_lowercase(), "#ff0000");
+    assert!((visible[0].font_size - 16.0).abs() < 0.5);
+
+    assert_eq!(visible[1].text, "Blue");
+    assert_eq!(visible[1].color.to_lowercase(), "#0000ff");
+    assert!((visible[1].font_size - 20.0).abs() < 0.5);
+    assert!(
+        visible[1].tx > visible[0].tx,
+        "second run must advance horizontally after first run: {} > {}",
+        visible[1].tx,
+        visible[0].tx
+    );
+
+    let underlines: Vec<_> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        underlines.len(),
+        1,
+        "only the underlined run must emit an underline path"
+    );
+    let ul_start_x = underlines[0]
+        .segments
+        .first()
+        .and_then(|s| s.points.first())
+        .map(|pt| pt[0])
+        .expect("underline start x");
+    assert!(
+        (ul_start_x - visible[1].tx).abs() < 1.0,
+        "underline must start at Blue run tx={}, got {}",
+        visible[1].tx,
+        ul_start_x
+    );
+    assert_eq!(
+        underlines[0].stroke_color.as_deref().map(str::to_lowercase),
+        Some("#0000ff".to_string())
     );
 }

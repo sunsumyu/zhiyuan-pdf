@@ -43,7 +43,12 @@ pub fn break_text_into_lines(
         ..Default::default()
     };
 
-    layout_paragraph(&paragraph, max_width, |run_text, _| {
-        font.resolve_text_width(run_text, font_size, char_spacing, scale_x)
+    layout_paragraph(&paragraph, max_width, |run_text, run| {
+        let run_font_size = if run.style.font_size > 0.0 {
+            run.style.font_size
+        } else {
+            font_size
+        };
+        font.resolve_text_width(run_text, run_font_size, char_spacing, scale_x)
     })
 }
