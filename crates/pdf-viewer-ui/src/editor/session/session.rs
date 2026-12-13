@@ -137,8 +137,8 @@ pub fn open_paragraph_editor(paragraph_id: String, target: ActiveEditorTarget) -
         let block_changed = mode.active_paragraph_id.as_deref() != Some(paragraph_id.as_str());
         let initial_caret = target.initial_body_caret_index();
         let source_text = target.source_body_text().to_string();
-        let current_text = current_paragraph_patch_text(&paragraph_id);
-        let current_patch = current_paragraph_patch(&paragraph_id);
+        let current_text = current_paragraph_patch_text(target.page_index, &paragraph_id);
+        let current_patch = current_paragraph_patch(target.page_index, &paragraph_id);
         let mut live_state = LiveEditorParagraphState::new(target);
         if let Some(current_text) = current_text.as_ref() {
             let _ = live_state.set_draft_text(current_text.clone());

@@ -58,6 +58,10 @@ pub fn bump_patch_revision(state: &mut GlobalPatchState) {
     state.patch_revision = state.patch_revision.saturating_add(1);
 }
 
+pub fn scoped_region_key(page_index: u16, region_id: &str) -> String {
+    format!("{page_index}::{region_id}")
+}
+
 pub fn has_visible_patches(state: &GlobalPatchState) -> bool {
     !state.paragraph_texts.is_empty()
         || !state.paragraph_snapshots.is_empty()
@@ -68,20 +72,17 @@ pub fn has_visible_patches(state: &GlobalPatchState) -> bool {
 }
 
 pub fn apply_patch_maps(state: &mut GlobalPatchState, patch: &PersistableRegionPatch) {
+    let key = scoped_region_key(patch.page_index, &patch.region_id);
     if patch.source == "paragraph-region" || patch.source == "list-item-region" {
         state
             .paragraph_texts
-            .insert(patch.region_id.clone(), patch.new_text.clone());
+            .insert(key.clone(), patch.new_text.clone());
         if let Some(snap_val) = patch.snapshot.clone() {
             if let Ok(snap) = serde_json::from_value::<ParagraphRegionSnapshot>(snap_val) {
-                state
-                    .paragraph_snapshots
-                    .insert(patch.region_id.clone(), snap);
+                state.paragraph_snapshots.insert(key.clone(), snap);
             }
         }
-        state
-            .paragraph_patches
-            .insert(patch.region_id.clone(), patch.clone());
+        state.paragraph_patches.insert(key.clone(), patch.clone());
         if let Some(target) = patch
             .snapshot
             .as_ref()
@@ -89,35 +90,30 @@ pub fn apply_patch_maps(state: &mut GlobalPatchState, patch: &PersistableRegionP
             .cloned()
             .and_then(|value| serde_json::from_value::<ActiveEditorTarget>(value).ok())
         {
-            state
-                .paragraph_replacement_targets
-                .insert(patch.region_id.clone(), target);
+            state.paragraph_replacement_targets.insert(key, target);
         }
     } else if patch.source == "field-group" || patch.source == "field-row" {
         state
             .field_group_texts
-            .insert(patch.region_id.clone(), patch.new_text.clone());
+            .insert(key.clone(), patch.new_text.clone());
         if let Some(snap) = patch.snapshot.clone() {
-            state
-                .field_group_snapshots
-                .insert(patch.region_id.clone(), snap);
+            state.field_group_snapshots.insert(key.clone(), snap);
         }
-        state
-            .field_group_patches
-            .insert(patch.region_id.clone(), patch.clone());
+        state.field_group_patches.insert(key, patch.clone());
     }
 }
 
 pub fn remove_patch_maps(state: &mut GlobalPatchState, patch: &PersistableRegionPatch) {
+    let key = scoped_region_key(patch.page_index, &patch.region_id);
     if patch.source == "paragraph-region" || patch.source == "list-item-region" {
-        state.paragraph_texts.remove(&patch.region_id);
-        state.paragraph_snapshots.remove(&patch.region_id);
-        state.paragraph_patches.remove(&patch.region_id);
-        state.paragraph_replacement_targets.remove(&patch.region_id);
+        state.paragraph_texts.remove(&key);
+        state.paragraph_snapshots.remove(&key);
+        state.paragraph_patches.remove(&key);
+        state.paragraph_replacement_targets.remove(&key);
     } else if patch.source == "field-group" || patch.source == "field-row" {
-        state.field_group_texts.remove(&patch.region_id);
-        state.field_group_snapshots.remove(&patch.region_id);
-        state.field_group_patches.remove(&patch.region_id);
+        state.field_group_texts.remove(&key);
+        state.field_group_snapshots.remove(&key);
+        state.field_group_patches.remove(&key);
     }
 }
 
@@ -125,17 +121,18 @@ pub fn capture_existing_patch(
     state: &GlobalPatchState,
     patch: &PersistableRegionPatch,
 ) -> Option<PersistableRegionPatch> {
+    let key = scoped_region_key(patch.page_index, &patch.region_id);
     if patch.source == "paragraph-region" || patch.source == "list-item-region" {
-        let existing_patch = state.paragraph_patches.get(&patch.region_id)?;
+        let existing_patch = state.paragraph_patches.get(&key)?;
         let mut rollback_patch = existing_patch.clone();
-        rollback_patch.new_text = state.paragraph_texts.get(&patch.region_id)?.clone();
+        rollback_patch.new_text = state.paragraph_texts.get(&key)?.clone();
         return Some(rollback_patch);
     }
 
     if patch.source == "field-group" || patch.source == "field-row" {
-        let existing_patch = state.field_group_patches.get(&patch.region_id)?;
+        let existing_patch = state.field_group_patches.get(&key)?;
         let mut rollback_patch = existing_patch.clone();
-        rollback_patch.new_text = state.field_group_texts.get(&patch.region_id)?.clone();
+        rollback_patch.new_text = state.field_group_texts.get(&key)?.clone();
         return Some(rollback_patch);
     }
 
@@ -171,7 +168,10 @@ mod tests {
         assert!(has_visible_patches(&state));
         assert_eq!(state.patch_revision, 1);
         assert_eq!(
-            state.paragraph_texts.get("para-1").map(String::as_str),
+            state
+                .paragraph_texts
+                .get(&scoped_region_key(0, "para-1"))
+                .map(String::as_str),
             Some("first edit")
         );
 
@@ -181,5 +181,53 @@ mod tests {
 
         remove_patch_maps(&mut state, &p1);
         assert!(!has_visible_patches(&state));
+    }
+
+    #[test]
+    fn cross_page_same_region_id_patches_coexist_and_capture_independently() {
+        let mut state = GlobalPatchState::new();
+
+        let mut p_page0 = sample_paragraph_patch("v4-p-v4-node-0", "Page 0 edit");
+        p_page0.page_index = 0;
+        p_page0.patch_key = "paragraph:0:v4-p-v4-node-0".to_string();
+
+        let mut p_page1 = sample_paragraph_patch("v4-p-v4-node-0", "Page 1 edit");
+        p_page1.page_index = 1;
+        p_page1.patch_key = "paragraph:1:v4-p-v4-node-0".to_string();
+
+        assert!(capture_existing_patch(&state, &p_page0).is_none());
+        apply_patch_maps(&mut state, &p_page0);
+
+        // Editing the same per-page region_id on page 1 must NOT see page 0 as its rollback target
+        // and must NOT overwrite page 0's entry in GlobalPatchState.
+        assert!(
+            capture_existing_patch(&state, &p_page1).is_none(),
+            "page 1 first edit must not capture page 0's patch"
+        );
+        apply_patch_maps(&mut state, &p_page1);
+
+        assert_eq!(
+            state.paragraph_patches.len(),
+            2,
+            "patches with identical region_id on different pages must coexist"
+        );
+        let texts_by_page: std::collections::BTreeMap<u16, String> = state
+            .paragraph_patches
+            .values()
+            .map(|p| (p.page_index, p.new_text.clone()))
+            .collect();
+        assert_eq!(texts_by_page.get(&0).map(String::as_str), Some("Page 0 edit"));
+        assert_eq!(texts_by_page.get(&1).map(String::as_str), Some("Page 1 edit"));
+
+        remove_patch_maps(&mut state, &p_page1);
+        assert_eq!(
+            state.paragraph_patches.len(),
+            1,
+            "removing page 1 patch must leave page 0 patch intact"
+        );
+        assert_eq!(
+            state.paragraph_patches.values().next().map(|p| p.page_index),
+            Some(0)
+        );
     }
 }

@@ -473,3 +473,59 @@ fn update_comment_with_valid_contents() {
     let updated = read_page_comments(&doc, 1).unwrap();
     assert_eq!(updated[0].contents, "not empty");
 }
+
+#[test]
+fn cross_page_batch_text_reflow_writes_each_patch_to_its_own_page() {
+    use pdf_viewer_core::persistence::models::PersistableRegionPatch;
+    use pdf_viewer_standalone::infrastructure::pdf::commands::{
+        BatchTextReflowCommand, PdfEditCommand,
+    };
+    use pdf_viewer_standalone::infrastructure::pdf::region_materializer::build_region_materialization_plan;
+    use pdf_viewer_standalone::infrastructure::pdf::save_engine::apply_pdf_commands;
+
+    let doc = build_two_page_doc();
+    let patches = vec![
+        PersistableRegionPatch {
+            patch_key: "paragraph:0:v4-p-v4-node-0".to_string(),
+            region_id: "v4-p-v4-node-0".to_string(),
+            page_index: 0,
+            original_text: "Page1".to_string(),
+            new_text: "AlphaOne".to_string(),
+            source: "paragraph-region".to_string(),
+            target_indices: vec![1],
+            ..Default::default()
+        },
+        PersistableRegionPatch {
+            patch_key: "paragraph:1:v4-p-v4-node-0".to_string(),
+            region_id: "v4-p-v4-node-0".to_string(),
+            page_index: 1,
+            original_text: "Page2".to_string(),
+            new_text: "BetaTwo".to_string(),
+            source: "paragraph-region".to_string(),
+            target_indices: vec![1],
+            ..Default::default()
+        },
+    ];
+
+    let plan = build_region_materialization_plan(&patches, &[]);
+    assert_eq!(plan.effective_text_reflows.len(), 2);
+
+    let commands: Vec<Box<dyn PdfEditCommand>> = vec![Box::new(BatchTextReflowCommand {
+        patches: plan.effective_text_reflows,
+    })];
+
+    // Simulate user clicking Save while viewing page_index = 1 (Page 2).
+    let saved_doc = apply_pdf_commands(doc, 1, commands).expect("apply cross-page commands");
+
+    let page1_text = saved_doc.extract_text(&[1]).expect("extract page 1 text");
+    let page2_text = saved_doc.extract_text(&[2]).expect("extract page 2 text");
+
+    assert!(
+        page1_text.contains("AlphaOne") && !page1_text.contains("Page1"),
+        "page 1 must receive AlphaOne and mute Page1; got: {page1_text:?}"
+    );
+    assert!(
+        page2_text.contains("BetaTwo") && !page2_text.contains("Page2"),
+        "page 2 must receive BetaTwo and mute Page2; got: {page2_text:?}"
+    );
+}

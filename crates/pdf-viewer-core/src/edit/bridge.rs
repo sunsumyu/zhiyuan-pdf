@@ -120,12 +120,13 @@ pub fn build_paragraph_patch_with_runs(
             );
             return Some(PersistableRegionPatch {
                 patch_key: format!(
-                    "{}:{}",
+                    "{}:{}:{}",
                     if is_list_item {
                         "list-item"
                     } else {
                         "paragraph"
                     },
+                    plan.page_index,
                     scene.target_id
                 ),
                 region_id: scene.target_id.clone(),
@@ -308,4 +309,93 @@ fn resolve_target_indices_from_runs(
     vector_model: Option<&VectorPageModel>,
 ) -> Vec<usize> {
     collect_object_indices_from_runs(runs, vector_model)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{
+        BoundingBox, EditorControlStyle, GlyphPaintParagraph, GlyphPaintPlan, GlyphPaintRegion,
+        GlyphPaintRun, LayoutMode, LayoutParagraph, LayoutRole, LayoutRun, ParagraphEditContext,
+        ParagraphStyle, SemanticRole,
+    };
+
+    fn make_plan_with_paragraph(page_index: u16, paragraph_id: &str, text: &str) -> GlyphPaintPlan {
+        let bbox = BoundingBox {
+            left: 50.0,
+            top: 100.0,
+            right: 300.0,
+            bottom: 120.0,
+        };
+        GlyphPaintPlan {
+            page_index,
+            width: 595.0,
+            height: 842.0,
+            regions: vec![GlyphPaintRegion {
+                id: "v4-node-0".to_string(),
+                kind: LayoutRole::Paragraph,
+                layout_mode: LayoutMode::Flow,
+                bbox,
+                paragraphs: vec![GlyphPaintParagraph {
+                    id: paragraph_id.to_string(),
+                    region_id: "v4-node-0".to_string(),
+                    bbox,
+                    style: ParagraphStyle::default(),
+                    editor_session: ParagraphEditContext {
+                        anchor_bbox: bbox,
+                        paragraph: LayoutParagraph {
+                            id: paragraph_id.to_string(),
+                            bbox,
+                            runs: vec![LayoutRun {
+                                text: text.to_string(),
+                                bbox,
+                                object_indices: vec![1],
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        },
+                    },
+                    control_style: EditorControlStyle::default(),
+                    semantic_role: SemanticRole::None,
+                    runs: vec![GlyphPaintRun {
+                        id: format!("run_{page_index}_0"),
+                        page_index,
+                        region_id: "v4-node-0".to_string(),
+                        paragraph_id: paragraph_id.to_string(),
+                        text: text.to_string(),
+                        bbox,
+                        origin_x: 50.0,
+                        origin_y: 114.0,
+                        font_size: 12.0,
+                        color: "#000000".to_string(),
+                        object_ids: vec![format!("text_{page_index}_0")],
+                        object_indices: vec![1],
+                        ..Default::default()
+                    }],
+                }],
+                object_ids: vec![format!("text_{page_index}_0")],
+            }],
+            external_objects: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn patch_key_includes_page_index_to_avoid_cross_page_collision() {
+        let plan_p0 = make_plan_with_paragraph(0, "v4-p-v4-node-0", "Hello P0");
+        let plan_p1 = make_plan_with_paragraph(1, "v4-p-v4-node-0", "Hello P1");
+
+        let patch_p0 =
+            build_paragraph_patch_with_runs(&plan_p0, None, "v4-p-v4-node-0", "Edited P0".into(), None)
+                .expect("page 0 patch");
+        let patch_p1 =
+            build_paragraph_patch_with_runs(&plan_p1, None, "v4-p-v4-node-0", "Edited P1".into(), None)
+                .expect("page 1 patch");
+
+        assert_eq!(patch_p0.page_index, 0);
+        assert_eq!(patch_p1.page_index, 1);
+        assert_ne!(
+            patch_p0.patch_key, patch_p1.patch_key,
+            "same per-page paragraph id on different pages must generate distinct patch_key values"
+        );
+    }
 }

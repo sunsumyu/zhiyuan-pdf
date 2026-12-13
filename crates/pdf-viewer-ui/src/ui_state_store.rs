@@ -22,25 +22,29 @@ pub fn current_patch_revision() -> u64 {
         .unwrap_or(0)
 }
 
-pub fn current_paragraph_patch_text(paragraph_id: &str) -> Option<String> {
+pub fn current_paragraph_patch_text(page_index: u16, paragraph_id: &str) -> Option<String> {
+    let key = scoped_region_key(page_index, paragraph_id);
     read_patch_state()
         .read()
         .ok()
-        .and_then(|state| state.paragraph_texts.get(paragraph_id).cloned())
+        .and_then(|state| state.paragraph_texts.get(&key).cloned())
 }
 
-pub fn current_paragraph_patch(paragraph_id: &str) -> Option<PersistableRegionPatch> {
+pub fn current_paragraph_patch(
+    page_index: u16,
+    paragraph_id: &str,
+) -> Option<PersistableRegionPatch> {
+    let key = scoped_region_key(page_index, paragraph_id);
     read_patch_state()
         .read()
         .ok()
-        .and_then(|state| state.paragraph_patches.get(paragraph_id).cloned())
+        .and_then(|state| state.paragraph_patches.get(&key).cloned())
 }
 
 pub fn remember_paragraph_replacement_target(paragraph_id: &str, target: ActiveEditorTarget) {
+    let key = scoped_region_key(target.page_index, paragraph_id);
     let mut state = read_patch_state().write().unwrap();
-    state
-        .paragraph_replacement_targets
-        .insert(paragraph_id.to_string(), target);
+    state.paragraph_replacement_targets.insert(key, target);
 }
 
 pub fn apply_patch_with_history(patch: PersistableRegionPatch) {
@@ -232,40 +236,15 @@ pub fn locate_review_change(patch_key: &str) -> Option<ReviewLocateResult> {
 pub fn reject_review_change(patch_key: &str) -> RejectReviewChangeResult {
     let mut state = read_patch_state().write().unwrap();
 
-    let paragraph_region_id = state
+    let matched_patch = state
         .paragraph_patches
         .values()
+        .chain(state.field_group_patches.values())
         .find(|patch| patch.patch_key == patch_key)
-        .map(|patch| patch.region_id.clone());
-    if let Some(region_id) = paragraph_region_id {
+        .cloned();
+    if let Some(patch) = matched_patch {
         state.accepted_patch_keys.remove(patch_key);
-        state.paragraph_texts.remove(&region_id);
-        state.paragraph_snapshots.remove(&region_id);
-        state.paragraph_patches.remove(&region_id);
-        state
-            .history
-            .retain(|cmd: &PatchCommand| cmd.patch_key != patch_key);
-        state
-            .redo_stack
-            .retain(|cmd: &PatchCommand| cmd.patch_key != patch_key);
-        bump_patch_revision(&mut state);
-        return RejectReviewChangeResult {
-            changed: true,
-            revision: state.patch_revision,
-            patch_key: patch_key.to_string(),
-        };
-    }
-
-    let field_region_id = state
-        .field_group_patches
-        .values()
-        .find(|patch| patch.patch_key == patch_key)
-        .map(|patch| patch.region_id.clone());
-    if let Some(region_id) = field_region_id {
-        state.accepted_patch_keys.remove(patch_key);
-        state.field_group_texts.remove(&region_id);
-        state.field_group_snapshots.remove(&region_id);
-        state.field_group_patches.remove(&region_id);
+        remove_patch_maps(&mut state, &patch);
         state
             .history
             .retain(|cmd: &PatchCommand| cmd.patch_key != patch_key);
@@ -342,12 +321,6 @@ pub fn accept_all_review_changes() -> ReviewBulkChangeResult {
 
 pub fn reject_all_review_changes() -> ReviewBulkChangeResult {
     let mut state = read_patch_state().write().unwrap();
-    let paragraph_region_ids = state.paragraph_patches.keys().cloned().collect::<Vec<_>>();
-    let field_region_ids = state
-        .field_group_patches
-        .keys()
-        .cloned()
-        .collect::<Vec<_>>();
     let patch_keys = state
         .paragraph_patches
         .values()
@@ -364,16 +337,13 @@ pub fn reject_all_review_changes() -> ReviewBulkChangeResult {
         };
     }
 
-    for region_id in paragraph_region_ids {
-        state.paragraph_texts.remove(&region_id);
-        state.paragraph_snapshots.remove(&region_id);
-        state.paragraph_patches.remove(&region_id);
-    }
-    for region_id in field_region_ids {
-        state.field_group_texts.remove(&region_id);
-        state.field_group_snapshots.remove(&region_id);
-        state.field_group_patches.remove(&region_id);
-    }
+    state.paragraph_texts.clear();
+    state.paragraph_snapshots.clear();
+    state.paragraph_patches.clear();
+    state.paragraph_replacement_targets.clear();
+    state.field_group_texts.clear();
+    state.field_group_snapshots.clear();
+    state.field_group_patches.clear();
     for patch_key in &patch_keys {
         state.accepted_patch_keys.remove(patch_key);
     }

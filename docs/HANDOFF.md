@@ -4,6 +4,19 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13 — 跨页文本编辑与保存丢数据修复（P0-1）
+
+- **三层根因**（详见 `docs/bug-postmortems/2026-12-13-cross-page-edit-and-save-data-loss.md`）：
+  ① `GlobalPatchState`（`patch_store.rs`）以无页码的裸 `region_id` 为映射键、且 `bridge.rs` 生成 `patch_key` 不含 `page_index`，跨页同序号段落（`v4-p-v4-node-0` 等）在内存态直接碰撞覆盖，且 `open_paragraph_editor` / `list_format` 跨页串稿；
+  ② `save_persistable_patches`（`patch_persistence.rs`）在保存前把全局所有待存补丁的 `page_index` 强行覆写成当前查看页 `page_index`，并将外页补丁混入当前页列表重编号后清空全局补丁；
+  ③ `BatchTextReflowCommand::execute`（`commands.rs`）忽略各 `TextReflowPatch.page_index`，把全部补丁写到单一 `page_num` 上。
+- **修复**：
+  - `pdf-viewer-core`：`patch_store.rs` 引入 `scoped_region_key(page_index, region_id)` 对 `paragraph_*` / `field_group_*` 全部映射做页级隔离；`bridge.rs` 的 `patch_key` 纳入 `page_index`（`{kind}:{page_index}:{target_id}`）。
+  - `pdf-viewer-ui`：`ui_state_store.rs` / `session.rs` / `paragraph_overlay.rs` / `list_format.rs` 按页作用域读取补丁与 replacement target，外页补丁透传不参与当前页重编号；`patch_persistence.rs` 删除 `patch.page_index = page_index` 覆写并按 `(page_index, patch_key)` 稳定排序送入后端。
+  - `src-tauri`：`BatchTextReflowCommand::execute` 按 `patch.page_index + 1`（`BTreeMap` 保序）分页调用 `apply_batch_reflow_to_doc`。
+- **红灯契约（修复前全红 → 修复后全绿）**：core `cross_page_same_region_id_patches_coexist_and_capture_independently` & `patch_key_includes_page_index_to_avoid_cross_page_collision`；wasm-pack `save_persistable_patches_preserves_cross_page_indices_and_same_region_ids` & `open_paragraph_editor_does_not_bleed_draft_across_pages`；tauri integration `cross_page_batch_text_reflow_writes_each_patch_to_its_own_page`。
+- **门禁全绿**：core **296**（294+2） / tauri unit **146** + integration **18**（17+1） / wasm-pack **35**（33+2） / clippy（core+standalone `--all-targets` + ui native + core+ui wasm32 `--all-targets`）**0 warning** / `wasm:pdf-viewer-ui` + vitest **71 文件 341 例** / `tsc && vite build` / `e2e:build` + `e2e:real` 全绿（S1 手形平移、S2 编辑提交）。
+
 ## 会话 2026-11-28 — 全量门禁复扫 + 陈旧诊断 spec 订正（comprehensive_bug_analysis 用例 1）
 
 - **门禁复扫全绿**：core **294** / wasm-pack **33** / vitest **341** /

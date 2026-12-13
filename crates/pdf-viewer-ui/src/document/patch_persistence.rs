@@ -58,20 +58,19 @@ pub fn clear_persistable_patches(clear_history: bool) {
 
 /// Persists queued document patches through the host save command.
 pub async fn save_persistable_patches(path: String, page_index: u16) -> Result<JsValue, JsValue> {
-    let patches = with_page_state(|state| {
-        let base_patches = collect_persistable_patches()
-            .into_iter()
-            .map(|mut patch| {
-                patch.page_index = page_index;
-                patch
-            })
-            .collect::<Vec<_>>();
+    let mut patches = with_page_state(|state| {
+        let base_patches = collect_persistable_patches();
         match state.paint_plan.as_ref() {
             Some(plan) => {
                 reconcile_numbering_patches(plan, state.vector_model.as_ref(), base_patches)
             }
             None => base_patches,
         }
+    });
+    patches.sort_by(|left, right| {
+        left.page_index
+            .cmp(&right.page_index)
+            .then_with(|| left.patch_key.cmp(&right.patch_key))
     });
 
     if patches.is_empty() {
@@ -91,4 +90,148 @@ pub async fn save_persistable_patches(path: String, page_index: u16) -> Result<J
     .await?;
     clear_persistable_patches(true);
     Ok(result)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::session::{
+        active_editor_draft_text, close_active_editor, open_paragraph_editor,
+        set_text_edit_enabled,
+    };
+    use pdf_viewer_core::edit::active_target::ActiveEditorTarget;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[wasm_bindgen_test]
+    async fn save_persistable_patches_preserves_cross_page_indices_and_same_region_ids() {
+        clear_persistable_patches(true);
+
+        // Install a spy at globalThis.window.__TAURI__.core.invoke to capture IPC payload.
+        let install_spy = js_sys::Function::new_no_args(
+            r#"
+            globalThis.__capturedInvokeArgs = null;
+            globalThis.window = globalThis.window || {};
+            globalThis.window.__TAURI__ = {
+                core: {
+                    invoke: async (cmd, args) => {
+                        globalThis.__capturedInvokeArgs = { cmd, args };
+                        return null;
+                    }
+                }
+            };
+            "#,
+        );
+        install_spy.call0(&JsValue::NULL).expect("install invoke spy");
+
+        apply_document_patch_direct(PersistableRegionPatch {
+            patch_key: "paragraph:0:v4-p-v4-node-0".to_string(),
+            page_index: 0,
+            region_id: "v4-p-v4-node-0".to_string(),
+            source: "paragraph-region".to_string(),
+            original_text: "Page 1 orig".to_string(),
+            new_text: "Page 1 edited".to_string(),
+            target_indices: vec![1],
+            ..Default::default()
+        });
+        apply_document_patch_direct(PersistableRegionPatch {
+            patch_key: "paragraph:1:v4-p-v4-node-0".to_string(),
+            page_index: 1,
+            region_id: "v4-p-v4-node-0".to_string(),
+            source: "paragraph-region".to_string(),
+            original_text: "Page 2 orig".to_string(),
+            new_text: "Page 2 edited".to_string(),
+            target_indices: vec![1],
+            ..Default::default()
+        });
+
+        // Save while viewing page 1 (the 2nd page).
+        save_persistable_patches("multi.pdf".to_string(), 1)
+            .await
+            .expect("save_persistable_patches succeeds");
+
+        let read_captured = js_sys::Function::new_no_args(
+            "return globalThis.__capturedInvokeArgs;",
+        );
+        let captured_js = read_captured
+            .call0(&JsValue::NULL)
+            .expect("read captured");
+        let captured_cmd = js_sys::Reflect::get(&captured_js, &JsValue::from_str("cmd"))
+            .expect("cmd prop")
+            .as_string()
+            .expect("cmd string");
+        let captured_args_js =
+            js_sys::Reflect::get(&captured_js, &JsValue::from_str("args")).expect("args prop");
+        let captured_args: serde_json::Value =
+            serde_wasm_bindgen::from_value(captured_args_js).expect("valid captured args");
+
+        assert_eq!(captured_cmd, "apply_region_patches");
+        let patches = captured_args["patches"]
+            .as_array()
+            .expect("patches array");
+        assert_eq!(
+            patches.len(),
+            2,
+            "both pages' patches with identical region_id must be sent; got: {captured_args}"
+        );
+
+        let by_page: std::collections::BTreeMap<u64, &str> = patches
+            .iter()
+            .map(|p| {
+                (
+                    p["pageIndex"].as_u64().expect("pageIndex u64"),
+                    p["newText"].as_str().expect("newText str"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            by_page.get(&0).copied(),
+            Some("Page 1 edited"),
+            "page 0 patch must retain pageIndex=0 rather than being overwritten with active page 1"
+        );
+        assert_eq!(by_page.get(&1).copied(), Some("Page 2 edited"));
+    }
+
+    #[wasm_bindgen_test]
+    fn open_paragraph_editor_does_not_bleed_draft_across_pages() {
+        clear_persistable_patches(true);
+        close_active_editor();
+        set_text_edit_enabled(true);
+
+        apply_document_patch_direct(PersistableRegionPatch {
+            patch_key: "paragraph:0:v4-p-v4-node-0".to_string(),
+            page_index: 0,
+            region_id: "v4-p-v4-node-0".to_string(),
+            source: "paragraph-region".to_string(),
+            original_text: "Page 0 source".to_string(),
+            new_text: "Page 0 edited".to_string(),
+            target_indices: vec![1],
+            ..Default::default()
+        });
+
+        let mut page1_target = ActiveEditorTarget {
+            paragraph_id: "v4-p-v4-node-0".to_string(),
+            region_id: "v4-node-0".to_string(),
+            page_index: 1,
+            text: "Page 1 untouched".to_string(),
+            ..Default::default()
+        };
+        page1_target.scene.document_plan.body_session.paragraph.runs =
+            vec![pdf_viewer_core::models::LayoutRun {
+                text: "Page 1 untouched".to_string(),
+                ..Default::default()
+            }];
+
+        assert!(open_paragraph_editor(
+            "v4-p-v4-node-0".to_string(),
+            page1_target
+        ));
+        assert_ne!(
+            active_editor_draft_text().as_deref(),
+            Some("Page 0 edited"),
+            "opening v4-p-v4-node-0 on page 1 must not load page 0's edited draft"
+        );
+        close_active_editor();
+        clear_persistable_patches(true);
+    }
 }

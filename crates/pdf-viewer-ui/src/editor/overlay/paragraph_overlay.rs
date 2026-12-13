@@ -58,10 +58,11 @@ pub fn collect_paragraph_render_overlays(
                 dbg_field("activeEditor", active_state.is_some()),
             ],
         );
-        for (paragraph_id, patch) in &state.paragraph_patches {
+        for (scoped_key, patch) in &state.paragraph_patches {
             if patch.page_index != plan.page_index {
                 continue;
             }
+            let paragraph_id = patch.region_id.as_str();
             dbg_event(
                 "overlay.collect",
                 "persisted-patch",
@@ -73,7 +74,7 @@ pub fn collect_paragraph_render_overlays(
             );
             let Some(target) = state
                 .paragraph_replacement_targets
-                .get(paragraph_id)
+                .get(scoped_key)
                 .cloned()
                 .or_else(|| replacement_target_from_patch_snapshot(patch))
                 .or_else(|| build_paragraph_render_target(plan, vector_model, paragraph_id))
@@ -111,7 +112,7 @@ pub fn collect_paragraph_render_overlays(
             );
             let graphic_markers = target.scene.graphic_markers().to_vec();
             overlays.insert(
-                paragraph_id.clone(),
+                paragraph_id.to_string(),
                 ParagraphRenderOverlay {
                     owner: ParagraphRenderOverlayOwner::PersistedPageCanvas,
                     target,
@@ -359,7 +360,7 @@ mod persisted_overlay_tests {
             assert!(
                 state
                     .paragraph_replacement_targets
-                    .contains_key(paragraph_id),
+                    .contains_key(&crate::ui_state_store::scoped_region_key(0, paragraph_id)),
                 "replacement target must be persisted from snapshot"
             );
         }

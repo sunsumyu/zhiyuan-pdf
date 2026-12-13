@@ -49,7 +49,9 @@ pub fn collect_marker_overrides(
     };
     let contexts = ordered_paragraphs
         .into_iter()
-        .map(|paragraph| build_paragraph_list_context(&state, paragraph, active_state))
+        .map(|paragraph| {
+            build_paragraph_list_context(&state, plan.page_index, paragraph, active_state)
+        })
         .collect::<Vec<_>>();
     build_numbering_override_map(&contexts)
 }
@@ -64,9 +66,14 @@ pub fn reconcile_numbering_patches(
 
     let mut paragraph_patches = Vec::<PersistableRegionPatch>::new();
     let mut auxiliary_patches = Vec::<PersistableRegionPatch>::new();
+    let mut foreign_page_patches = Vec::<PersistableRegionPatch>::new();
     let mut patch_index_by_base = BTreeMap::<String, usize>::new();
 
     for patch in patches {
+        if patch.page_index != plan.page_index {
+            foreign_page_patches.push(patch);
+            continue;
+        }
         if matches!(
             patch.source.as_str(),
             "paragraph-region" | "list-item-region"
@@ -122,6 +129,7 @@ pub fn reconcile_numbering_patches(
     }
 
     paragraph_patches.extend(auxiliary_patches);
+    paragraph_patches.extend(foreign_page_patches);
     paragraph_patches
 }
 
@@ -179,12 +187,15 @@ fn build_numbering_override_map(
 
 fn build_paragraph_list_context<'a>(
     state: &GlobalPatchState,
+    page_index: u16,
     paragraph: &'a GlyphPaintParagraph,
     active_state: Option<&LiveEditorParagraphState>,
 ) -> ParagraphListContext<'a> {
     let base_paragraph_id = edit_target_base_paragraph_id(&paragraph.id).to_string();
-    let active_marker = active_state
-        .filter(|active| edit_target_base_paragraph_id(active.paragraph_id()) == base_paragraph_id);
+    let active_marker = active_state.filter(|active| {
+        active.target.page_index == page_index
+            && edit_target_base_paragraph_id(active.paragraph_id()) == base_paragraph_id
+    });
 
     let source_semantics = derive_list_text_semantics(
         &paragraph
@@ -208,7 +219,9 @@ fn build_paragraph_list_context<'a>(
                 .map(|marker| marker.text.clone())
                 .unwrap_or_default(),
         }
-    } else if let Some(patch) = resolve_patch_for_base_paragraph(state, &base_paragraph_id) {
+    } else if let Some(patch) =
+        resolve_patch_for_base_paragraph(state, page_index, &base_paragraph_id)
+    {
         let marker_text = patch
             .new_marker_text
             .clone()
@@ -269,12 +282,14 @@ fn collect_ordered_page_paragraphs(plan: &GlyphPaintPlan) -> Vec<&GlyphPaintPara
 
 fn resolve_patch_for_base_paragraph<'a>(
     state: &'a GlobalPatchState,
+    page_index: u16,
     base_paragraph_id: &str,
 ) -> Option<&'a pdf_viewer_core::persistence::models::PersistableRegionPatch> {
-    state.paragraph_patches.get(base_paragraph_id).or_else(|| {
-        state
-            .paragraph_patches
-            .values()
-            .find(|patch| edit_target_base_paragraph_id(&patch.region_id) == base_paragraph_id)
+    let scoped_key = crate::ui_state_store::scoped_region_key(page_index, base_paragraph_id);
+    state.paragraph_patches.get(&scoped_key).or_else(|| {
+        state.paragraph_patches.values().find(|patch| {
+            patch.page_index == page_index
+                && edit_target_base_paragraph_id(&patch.region_id) == base_paragraph_id
+        })
     })
 }

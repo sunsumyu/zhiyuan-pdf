@@ -97,14 +97,24 @@ pub struct BatchTextReflowCommand {
     pub patches: Vec<TextReflowPatch>,
 }
 impl PdfEditCommand for BatchTextReflowCommand {
-    fn execute(&self, doc: &mut Document, page_num: u32) -> Result<(), String> {
-        crate::log_step!(
-            "[PDF-ATOMIC][batch-cmd] page={} patch_count={}",
-            page_num,
-            self.patches.len()
-        );
-        doc.apply_batch_reflow_to_doc(page_num, &self.patches)
-            .map_err(|e| format!("BatchTextReflow Error: {}", e))
+    fn execute(&self, doc: &mut Document, _page_num: u32) -> Result<(), String> {
+        let mut by_page = std::collections::BTreeMap::<u32, Vec<TextReflowPatch>>::new();
+        for patch in &self.patches {
+            by_page
+                .entry(u32::from(patch.page_index) + 1)
+                .or_default()
+                .push(patch.clone());
+        }
+        for (target_page_num, page_patches) in by_page {
+            crate::log_step!(
+                "[PDF-ATOMIC][batch-cmd] page={} patch_count={}",
+                target_page_num,
+                page_patches.len()
+            );
+            doc.apply_batch_reflow_to_doc(target_page_num, &page_patches)
+                .map_err(|e| format!("BatchTextReflow Error on page {target_page_num}: {e}"))?;
+        }
+        Ok(())
     }
 }
 
