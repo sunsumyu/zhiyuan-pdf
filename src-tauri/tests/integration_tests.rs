@@ -741,3 +741,205 @@ fn reflow_emits_upright_text_when_source_stream_uses_y_flip_cm() {
         visible[0].ty
     );
 }
+
+#[test]
+fn empty_paragraph_deletion_materializes_and_mutes_original_text() {
+    use pdf_viewer_core::persistence::models::PersistableRegionPatch;
+    use pdf_viewer_standalone::infrastructure::pdf::commands::{
+        BatchTextReflowCommand, PdfEditCommand,
+    };
+    use pdf_viewer_standalone::infrastructure::pdf::region_materializer::build_region_materialization_plan;
+    use pdf_viewer_standalone::infrastructure::pdf::save_engine::apply_pdf_commands;
+
+    let doc = build_test_doc();
+    let patch = PersistableRegionPatch {
+        patch_key: "paragraph:0:v4-p-v4-node-0".to_string(),
+        region_id: "v4-p-v4-node-0".to_string(),
+        page_index: 0,
+        original_text: "Hello".to_string(),
+        new_text: String::new(),
+        source: "paragraph-region".to_string(),
+        target_indices: vec![1],
+        snapshot: None,
+        ..Default::default()
+    };
+
+    let plan = build_region_materialization_plan(&[patch], &[]);
+    assert_eq!(
+        plan.effective_text_reflows.len(),
+        1,
+        "empty deletion must materialize into a TextReflowPatch, decisions={:?}",
+        plan.decisions
+    );
+    assert_eq!(plan.decisions[0].status, "materialized");
+
+    let font_count_before = doc
+        .objects
+        .values()
+        .filter(|obj| {
+            obj.as_dict()
+                .ok()
+                .and_then(|d| d.get(b"Type").ok())
+                .and_then(|t| t.as_name().ok())
+                == Some(b"Font")
+        })
+        .count();
+
+    let commands: Vec<Box<dyn PdfEditCommand>> = vec![Box::new(BatchTextReflowCommand {
+        patches: plan.effective_text_reflows,
+    })];
+    let saved_doc = apply_pdf_commands(doc, 0, commands).expect("apply empty deletion command");
+
+    let page1_text = saved_doc.extract_text(&[1]).expect("extract page 1 text");
+    assert!(
+        !page1_text.contains("Hello") && page1_text.trim().is_empty(),
+        "original text must be muted on empty deletion, got: {page1_text:?}"
+    );
+
+    let font_count_after = saved_doc
+        .objects
+        .values()
+        .filter(|obj| {
+            obj.as_dict()
+                .ok()
+                .and_then(|d| d.get(b"Type").ok())
+                .and_then(|t| t.as_name().ok())
+                == Some(b"Font")
+        })
+        .count();
+    assert_eq!(
+        font_count_after, font_count_before,
+        "empty deletion must not embed unnecessary replacement fonts"
+    );
+}
+
+#[test]
+fn quote_and_double_quote_show_ops_keep_read_write_obj_counter_and_baseline_parity() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::TextReflowPatch;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    let stream_bytes =
+        b"BT\n/F1 20 Tf\n24 TL\n1 0 0 1 72 700 Tm\n(Line1) Tj\n(Line2) '\n1 2 (Line3) \"\nT*\n(Line4) Tj\nET\n";
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        stream_bytes.to_vec(),
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (runs, _) = parse_page_content_for_test(&doc, 1);
+    let texts: Vec<&str> = runs.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        vec!["Line1", "Line2", "Line3", "Line4"],
+        "read path must parse Tj, ', \", Tj in order"
+    );
+    let z_indices: Vec<usize> = runs.iter().map(|r| r.z_index).collect();
+    assert_eq!(z_indices, vec![1, 2, 3, 4]);
+
+    let expected_ys = [700.0_f32, 676.0, 652.0, 628.0];
+    for (run, expected_y) in runs.iter().zip(expected_ys.iter()) {
+        assert!(
+            (run.ty - expected_y).abs() < 0.5,
+            "run {:?} baseline mismatch: got {}, expected {}",
+            run.text,
+            run.ty,
+            expected_y
+        );
+    }
+
+    let line4_z = runs[3].z_index;
+    doc.apply_batch_reflow_to_doc(
+        1,
+        &[TextReflowPatch {
+            page_index: 0,
+            target_indices: vec![line4_z],
+            new_text: "Edited4".to_string(),
+            new_runs: None,
+            alignment: None,
+            line_height: None,
+            displacement_y: None,
+            wrap_width: Some(140.0),
+            char_spacing: 0.0,
+            horizontal_scaling: 100.0,
+        }],
+    )
+    .expect("patch Line4 after ' and \" ops");
+
+    let (after_runs, _) = parse_page_content_for_test(&doc, 1);
+    let visible: Vec<_> = after_runs
+        .into_iter()
+        .filter(|r| !r.text.is_empty())
+        .collect();
+    let visible_texts: Vec<&str> = visible.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(
+        visible_texts,
+        vec!["Line1", "Line2", "Line3", "Edited4"],
+        "Line1..3 must remain intact and Line4 replaced with Edited4"
+    );
+    assert!(
+        (visible[3].ty - 628.0).abs() < 1.0,
+        "Edited4 baseline must remain ~628.0, got {}",
+        visible[3].ty
+    );
+}
+
+#[test]
+fn non_image_non_form_xobject_do_keeps_read_write_obj_counter_parity() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::TextReflowPatch;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+
+    let mut ps_dict = Dictionary::new();
+    ps_dict.set("Type", Object::Name(b"XObject".to_vec()));
+    ps_dict.set("Subtype", Object::Name(b"PS".to_vec()));
+    let ps_id = doc.add_object(Object::Stream(Stream::new(ps_dict, b"% ps".to_vec())));
+
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        b"/X1 Do\nBT\n/F1 24 Tf\n1 0 0 1 72 700 Tm\n(AfterXObj) Tj\nET\n".to_vec(),
+    )));
+
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        if let Ok(Object::Dictionary(ref mut res)) = dict.get_mut(b"Resources") {
+            let mut xobj_dict = Dictionary::new();
+            xobj_dict.set("X1", Object::Reference(ps_id));
+            res.set("XObject", Object::Dictionary(xobj_dict));
+        }
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (runs, _) = parse_page_content_for_test(&doc, 1);
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].text, "AfterXObj");
+    assert_eq!(
+        runs[0].z_index, 2,
+        "non-Form/non-Image XObject /X1 must increment obj_counter on read path"
+    );
+
+    doc.apply_batch_reflow_to_doc(
+        1,
+        &[TextReflowPatch {
+            page_index: 0,
+            target_indices: vec![runs[0].z_index],
+            new_text: "PatchedOk".to_string(),
+            new_runs: None,
+            alignment: None,
+            line_height: None,
+            displacement_y: None,
+            wrap_width: Some(216.0),
+            char_spacing: 0.0,
+            horizontal_scaling: 100.0,
+        }],
+    )
+    .expect("patch AfterXObj");
+
+    let text = doc.extract_text(&[1]).expect("extract text");
+    assert!(
+        text.contains("PatchedOk") && !text.contains("AfterXObj"),
+        "PatchedOk must replace AfterXObj, got: {text:?}"
+    );
+}

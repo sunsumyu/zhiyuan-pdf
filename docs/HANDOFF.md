@@ -4,6 +4,19 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-13（三）— 空段落删除保存静默丢失与读写路径 `obj_counter`/文本状态对齐（P0-3A）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-13-empty-paragraph-delete-and-op-counter-parity.md`）：
+  ① `region_materializer.rs:216-221` 中 `is_valid_paragraph_patch` 未检查 `!patch.original_text.trim().is_empty()`，用户清空整段或列表项文字（`new_text == ""` 且 `snapshot` 无文本/空行）时被误判 `invalid-structure` 跳过物化，保存后原文完整残留；且 `reflow.rs` 对空文本仍触发字体解析；
+  ② 读路径 `content_parser.rs:316, 480` 遗漏 PDF `'`（`T*` + `Tj`）/ `"`（`Tw` + `Tc` + `T*` + `Tj`）文本显示操作符，且未对非 Image/非 Form 的 `Do` XObject 递增 `*obj_counter`；写路径 `reflow.rs:447` 虽将 `'`/`"` 计入 `is_show`，却未同步更新 `state.text` 的 `T*`/`Tw`/`Tc`，造成读写双侧 `z_index` / `target_indices` 与基线 Y 偏移。
+- **修复**：
+  - `region_materializer.rs`：`is_valid_paragraph_patch` 放行 `original_text` 非空的清空删除，空文本原因标注为 `empty-deletion`。
+  - `reflow.rs`：`mute_show_op` 增加操作数越界保护；`patch_atomic_reflow_recursive` 在 `is_show` 入口先更新 `'`/`"` 状态，并在 `patch.new_text.is_empty()` 时跳过字体嵌入与行发射，仅静音原操作符。
+  - `content_parser.rs`：扩展文本显示分支支持 `'`/`"` 及其 `T*`/`Tw`/`Tc` 状态更新，并在 `"Do"` 的 `else` 分支递增 `*obj_counter` 与写路径严格对齐。
+- **红灯契约**（`src-tauri/tests/integration_tests.rs`，前红 → 后绿）：
+  `empty_paragraph_deletion_materializes_and_mutes_original_text` / `quote_and_double_quote_show_ops_keep_read_write_obj_counter_and_baseline_parity` / `non_image_non_form_xobject_do_keeps_read_write_obj_counter_parity`。
+- **门禁全绿**：`pdf-viewer-standalone` unit **146** + integration **24**（21+3） / core **296** / clippy（core+standalone `--all-targets`）**0 warning** / vitest **71 文件 341 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（二）— PDF 写回 Y 轴倒字与多行向上堆叠修复（P0-2）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-pdf-write-inverted-y-matrix-and-upward-multiline.md`）：

@@ -135,9 +135,15 @@ pub(crate) fn mute_show_op(
 ) -> lopdf::content::Operation {
     let mut muted = op.clone();
     match op_str {
-        "Tj" | "'" => muted.operands[0] = Object::String(vec![], StringFormat::Literal),
-        "TJ" => muted.operands[0] = Object::Array(vec![]),
-        "\"" => muted.operands[2] = Object::String(vec![], StringFormat::Literal),
+        "Tj" | "'" if !muted.operands.is_empty() => {
+            muted.operands[0] = Object::String(vec![], StringFormat::Literal);
+        }
+        "TJ" if !muted.operands.is_empty() => {
+            muted.operands[0] = Object::Array(vec![]);
+        }
+        "\"" if muted.operands.len() > 2 => {
+            muted.operands[2] = Object::String(vec![], StringFormat::Literal);
+        }
         _ => {}
     }
     muted
@@ -445,9 +451,34 @@ pub(crate) fn patch_atomic_reflow_recursive(
         let is_show = matches!(op_str, "Tj" | "TJ" | "'" | "\"");
 
         if is_show {
+            match op_str {
+                "'" => state.text.op_t_star(),
+                "\"" => {
+                    if let Some(w) = op.operands.first().and_then(|o| {
+                        o.as_float()
+                            .ok()
+                            .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                    }) {
+                        state.text.word_spacing = w;
+                    }
+                    if let Some(c) = op.operands.get(1).and_then(|o| {
+                        o.as_float()
+                            .ok()
+                            .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                    }) {
+                        state.text.char_spacing = c;
+                    }
+                    state.text.op_t_star();
+                }
+                _ => {}
+            }
             if let Some(cluster) = cluster_map.get(&target_idx) {
                 if injected.insert(target_idx) {
                     for patch in &cluster.patches {
+                        if patch.new_text.is_empty() {
+                            modified = true;
+                            continue;
+                        }
                         let font_info = resolve_text_write_font(
                             doc,
                             page_id,

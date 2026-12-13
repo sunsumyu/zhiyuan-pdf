@@ -217,7 +217,8 @@ fn is_valid_paragraph_patch(patch: &PersistableRegionPatch) -> bool {
     is_valid_patch_target(patch)
         && (has_structured_paragraph_snapshot(patch)
             || has_non_empty_snapshot_text(patch)
-            || !patch.new_text.trim().is_empty())
+            || !patch.new_text.trim().is_empty()
+            || !patch.original_text.trim().is_empty())
 }
 fn merge_text_reflows(
     region_reflows: Vec<TextReflowPatch>,
@@ -339,12 +340,13 @@ fn materialize_paragraph_patch_to_text_reflow(
 ) -> (Vec<TextReflowPatch>, RegionMaterializationDecision) {
     if !is_valid_paragraph_patch(patch) {
         let reason = format!(
-            "invalid-structure(targets={}, snapshotText={}, snapshotLines={}, snapshotStyleRuns={}, newText={})",
+            "invalid-structure(targets={}, snapshotText={}, snapshotLines={}, snapshotStyleRuns={}, newText={}, origText={})",
             patch.target_indices.len(),
             has_non_empty_snapshot_text(patch),
             snapshot_lines_len(&patch.snapshot),
             snapshot_style_runs_len(&patch.snapshot),
-            !patch.new_text.trim().is_empty()
+            !patch.new_text.trim().is_empty(),
+            !patch.original_text.trim().is_empty()
         );
         crate::log_step!(
             "[PDF][materialize][paragraph][skip] region_id={} reason={}",
@@ -384,6 +386,8 @@ fn materialize_paragraph_patch_to_text_reflow(
             snapshot_lines_len(&patch.snapshot),
             snapshot_style_runs_len(&patch.snapshot)
         )
+    } else if new_text.trim().is_empty() {
+        "empty-deletion".to_string()
     } else {
         "fallback-new-text".to_string()
     };
@@ -413,12 +417,13 @@ fn materialize_list_item_patch_to_text_reflow(
 ) -> (Vec<TextReflowPatch>, RegionMaterializationDecision) {
     if !is_valid_paragraph_patch(patch) {
         let reason = format!(
-            "invalid-structure(targets={}, snapshotText={}, snapshotLines={}, snapshotStyleRuns={}, newText={})",
+            "invalid-structure(targets={}, snapshotText={}, snapshotLines={}, snapshotStyleRuns={}, newText={}, origText={})",
             patch.target_indices.len(),
             has_non_empty_snapshot_text(patch),
             snapshot_lines_len(&patch.snapshot),
             snapshot_style_runs_len(&patch.snapshot),
-            !patch.new_text.trim().is_empty()
+            !patch.new_text.trim().is_empty(),
+            !patch.original_text.trim().is_empty()
         );
         crate::log_step!(
             "[PDF][materialize][list-item][skip] region_id={} reason={}",

@@ -313,22 +313,35 @@ pub fn parse_content_stream(
                     }
                 }
             }
-            "Tj" | "TJ" => {
+            "Tj" | "TJ" | "'" | "\"" => {
+                match op_str {
+                    "'" => state.text.op_t_star(),
+                    "\"" => {
+                        if let Some(w) = op.operands.first().and_then(|o| {
+                            o.as_float()
+                                .ok()
+                                .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                        }) {
+                            state.text.word_spacing = w;
+                        }
+                        if let Some(c) = op.operands.get(1).and_then(|o| {
+                            o.as_float()
+                                .ok()
+                                .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                        }) {
+                            state.text.char_spacing = c;
+                        }
+                        state.text.op_t_star();
+                    }
+                    _ => {}
+                }
                 *obj_counter += 1;
                 if let Some(ref font) = state.current_font {
                     let h_scale = state.text.horizontal_scaling / 100.0;
-                    let (text, origins, widths, codes, advance) = if op_str == "Tj" {
-                        resolve_glyph_geom(
-                            op.operands[0].as_str().unwrap_or(&[]),
-                            font,
-                            state.text.font_size,
-                            h_scale,
-                            state.text.char_spacing,
-                            state.text.word_spacing,
-                        )
-                    } else {
-                        op.operands[0]
-                            .as_array()
+                    let (text, origins, widths, codes, advance) = if op_str == "TJ" {
+                        op.operands
+                            .first()
+                            .and_then(|o| o.as_array().ok())
                             .map(|arr| {
                                 resolve_tj_array_text(
                                     arr,
@@ -340,6 +353,21 @@ pub fn parse_content_stream(
                                 )
                             })
                             .unwrap_or_default()
+                    } else {
+                        let str_idx = if op_str == "\"" { 2 } else { 0 };
+                        let raw_bytes = op
+                            .operands
+                            .get(str_idx)
+                            .and_then(|o| o.as_str().ok())
+                            .unwrap_or(&[]);
+                        resolve_glyph_geom(
+                            raw_bytes,
+                            font,
+                            state.text.font_size,
+                            h_scale,
+                            state.text.char_spacing,
+                            state.text.word_spacing,
+                        )
                     };
 
                     let trm = state.text.text_render_matrix();
@@ -592,6 +620,7 @@ pub fn parse_content_stream(
                                     crate::pdf_log!(3, "[PDF-DIAG][Do-Image] invalid dimensions name={:?} w={} h={}", String::from_utf8_lossy(name), img_w, img_h);
                                 }
                             } else {
+                                *obj_counter += 1;
                                 crate::pdf_log!(
                                     3,
                                     "[PDF-DIAG][Do] Unsupported subtype={:?}",
