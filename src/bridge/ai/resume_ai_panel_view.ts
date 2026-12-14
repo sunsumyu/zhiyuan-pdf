@@ -4,6 +4,7 @@ import type {
   ResumeAiSuggestion,
   ResumeChatTurn,
 } from './resume_ai_types';
+import type { ResumeAiAnnotationSuggestion } from './resume_ai_annotations';
 
 type ApplySuggestionSource = 'button-pointerdown' | 'button-click';
 
@@ -11,8 +12,10 @@ type RenderResumeAiConversationArgs = {
   container: HTMLElement;
   turns: ResumeChatTurn[];
   suggestions: ResumeAiSuggestion[];
+  annotationSuggestions?: ResumeAiAnnotationSuggestion[];
   isBusy: boolean;
   onApplySuggestion: (suggestionId: string, source: ApplySuggestionSource) => void;
+  onApplyAnnotationSuggestion?: (suggestionId: string, source: ApplySuggestionSource) => void;
   onApplyPointerDownLog: (suggestionId: string) => void;
 };
 
@@ -54,6 +57,22 @@ export function renderResumeAiConversation(args: RenderResumeAiConversationArgs)
 
     appendSuggestionGroups(threadSection, suggestions, args);
     container.appendChild(threadSection);
+  }
+
+  const annotationSuggestions = args.annotationSuggestions ?? [];
+  if (annotationSuggestions.length > 0) {
+    const annotSection = document.createElement('section');
+    annotSection.className = 'pdf-ai-thread-annotations';
+
+    const summary = document.createElement('div');
+    summary.className = 'pdf-ai-thread-annotations-summary';
+    summary.textContent = `批注建议 ${annotationSuggestions.length} 条`;
+    annotSection.appendChild(summary);
+
+    annotationSuggestions.forEach((annot) => {
+      annotSection.appendChild(createAnnotationCard(annot, args));
+    });
+    container.appendChild(annotSection);
   }
 
   container.scrollTop = container.scrollHeight;
@@ -220,6 +239,65 @@ function createSuggestionCard(
     card.appendChild(errorText);
   }
   card.appendChild(footer);
+  return card;
+}
+
+function createAnnotationCard(
+  annot: ResumeAiAnnotationSuggestion,
+  args: RenderResumeAiConversationArgs,
+): HTMLDivElement {
+  const card = document.createElement('div');
+  card.className = 'pdf-ai-suggestion-card pdf-ai-annotation-card';
+
+  const header = document.createElement('div');
+  header.className = 'pdf-ai-suggestion-header';
+
+  const title = document.createElement('div');
+  title.className = 'pdf-ai-suggestion-title';
+  title.textContent = `[${annot.annotationKind === 'highlight' ? '高亮' : '批注'}] ${annot.summary}`;
+
+  const actionButton = document.createElement('button');
+  actionButton.className = 'pdf-ai-suggestion-action pdf-ai-suggestion-primary-action';
+  actionButton.type = 'button';
+  actionButton.dataset.aiAction = 'apply-annotation';
+  actionButton.dataset.annotationId = annot.id;
+  actionButton.disabled = annot.state === 'applied' || args.isBusy;
+  actionButton.textContent = annot.state === 'applied'
+    ? '已应用'
+    : annot.state === 'failed'
+      ? '重试批注'
+      : '应用批注';
+  actionButton.onclick = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (actionButton.disabled) {
+      return;
+    }
+    args.onApplyAnnotationSuggestion?.(annot.id, 'button-click');
+  };
+
+  header.appendChild(title);
+  header.appendChild(actionButton);
+
+  const targetMeta = document.createElement('div');
+  targetMeta.className = 'pdf-ai-suggestion-meta';
+  targetMeta.textContent = `第${annot.pageIndex + 1} 页 · 目标：${annot.targetLabel}`;
+
+  const content = document.createElement('pre');
+  content.className = 'pdf-ai-suggestion-block';
+  content.textContent = annot.contents;
+
+  card.appendChild(header);
+  card.appendChild(targetMeta);
+  card.appendChild(content);
+
+  if (annot.errorMessage) {
+    const errorText = document.createElement('div');
+    errorText.className = 'pdf-ai-suggestion-error';
+    errorText.textContent = annot.errorMessage;
+    card.appendChild(errorText);
+  }
+
   return card;
 }
 

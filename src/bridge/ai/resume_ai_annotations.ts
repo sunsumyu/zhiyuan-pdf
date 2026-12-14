@@ -170,6 +170,24 @@ export async function planResumeAiAnnotations(
   };
 }
 
+export interface CommentBridgeWriter {
+  addRegionCommentRequest: (path: string, request: Record<string, unknown>) => Promise<void>;
+}
+
+export async function applyAnnotationViaCommentBridge(
+  suggestion: ResumeAiAnnotationSuggestion,
+  bridge: CommentBridgeWriter,
+): Promise<ResumeAiAnnotationSuggestion> {
+  return applyResumeAiAnnotation(suggestion, async (payload) => {
+    await bridge.addRegionCommentRequest(suggestion.path, {
+      pageIndex: payload.pageIndex,
+      targetId: payload.targetId,
+      kind: payload.annotationKind,
+      contents: payload.contents,
+    });
+  });
+}
+
 export async function applyResumeAiAnnotation(
   suggestion: ResumeAiAnnotationSuggestion,
   applyTarget: (payload: ApplyResumeAiAnnotationPayload) => Promise<void>,
