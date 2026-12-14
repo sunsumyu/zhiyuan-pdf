@@ -150,6 +150,16 @@ impl DocumentSession {
         to_value(&patch).unwrap_or(JsValue::NULL)
     }
 
+    /// Read editable paragraph regions from the currently cached page paint plan.
+    ///
+    /// Pure read-only snapshot used by AI planning so prompts reference real
+    /// `regionId` + `originalText` pairs before `validatePatch` preflight.
+    #[wasm_bindgen(js_name = "readEditableRegions")]
+    pub fn read_editable_regions(&self) -> JsValue {
+        let regions = collect_editable_regions();
+        to_value(&regions).unwrap_or(JsValue::NULL)
+    }
+
     /// Apply region text replacements.
     #[wasm_bindgen(js_name = "applyRegionReplacements")]
     pub fn apply_region_replacements(
@@ -169,4 +179,41 @@ impl Default for DocumentSession {
     fn default() -> Self {
         Self::new()
     }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditableRegionSummary {
+    pub page_index: u16,
+    pub region_id: String,
+    pub kind: String,
+    pub text: String,
+}
+
+fn collect_editable_regions() -> Vec<EditableRegionSummary> {
+    crate::page::page_store::with_page_state(|state| {
+        let Some(plan) = state.paint_plan.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for region in &plan.regions {
+            let text: String = region
+                .paragraphs
+                .iter()
+                .map(|p| p.runs.iter().map(|r| r.text.as_str()).collect::<String>())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            if text.trim().is_empty() {
+                continue;
+            }
+            out.push(EditableRegionSummary {
+                page_index: plan.page_index,
+                region_id: region.id.clone(),
+                kind: "paragraph-region".to_string(),
+                text,
+            });
+        }
+        out
+    })
 }

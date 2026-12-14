@@ -14,12 +14,16 @@
  * 翻译成 `ResumeAiSuggestion[]` 即可 — 控制器代码无需改动。
  */
 import type {
+  PdfPersistableRegionPatch,
   ResumeAiScope,
   ResumeAiSuggestion,
   ResumeChatTurn,
   ResumeAiPlanResult,
   ResumeAiThreadView,
+  ResumeRegionKind,
 } from './resume_ai_types';
+import { getDocumentSession } from '../shared/session_singletons';
+import { getWasmApi } from '../shared/wasm_loader';
 
 export interface PlanResumeAiRequest {
   apiKey: string;
@@ -149,19 +153,302 @@ async function callGemini(apiKey: string, contents: GeminiContent[]): Promise<st
   return text.trim();
 }
 
+// ── Editable region lookup & preflight validation ────────────────────────
+
+export interface EditableRegionSummary {
+  pageIndex: number;
+  regionId: string;
+  kind: ResumeRegionKind;
+  text: string;
+}
+
+interface RawAiEditItem {
+  regionId?: string;
+  originalText?: string;
+  suggestedText?: string;
+  replacement?: string;
+  summary?: string;
+  confidence?: number;
+}
+
+interface RawAiPlanPayload {
+  reply?: string;
+  edits?: RawAiEditItem[];
+}
+
+interface PreflightValidationResult {
+  ok: boolean;
+  failureCode?: string;
+  message?: string;
+  nextAction?: string;
+}
+
+function normalizeWhitespace(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function readActiveEditableRegions(): EditableRegionSummary[] {
+  const session = getDocumentSession() as
+    | (ReturnType<typeof getDocumentSession> & { readEditableRegions?: () => unknown })
+    | null;
+  if (!session || typeof session.readEditableRegions !== 'function') {
+    return [];
+  }
+  try {
+    const raw = session.readEditableRegions();
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+      .map((item) => ({
+        pageIndex: typeof item.pageIndex === 'number' ? item.pageIndex : 0,
+        regionId: typeof item.regionId === 'string' ? item.regionId : '',
+        kind: (item.kind === 'list-item-region' ? 'list-item-region' : 'paragraph-region') as ResumeRegionKind,
+        text: typeof item.text === 'string' ? item.text : '',
+      }))
+      .filter((item) => item.regionId.length > 0 && item.text.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+function validatePatchPreflight(patch: unknown): PreflightValidationResult {
+  try {
+    const api = getWasmApi() as { EditorSession?: new () => { validatePatch?: (p: unknown) => unknown } } | null;
+    if (!api || typeof api.EditorSession !== 'function') {
+      return { ok: true };
+    }
+    const editorSession = new api.EditorSession();
+    if (typeof editorSession.validatePatch !== 'function') {
+      return { ok: true };
+    }
+    const resp = editorSession.validatePatch(patch) as
+      | { ok?: boolean; error?: { type?: string; message?: string } | null }
+      | null
+      | undefined;
+    if (!resp || typeof resp.ok !== 'boolean') {
+      return { ok: true };
+    }
+    if (resp.ok) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      failureCode: 'PREFLIGHT_REJECTED',
+      message: resp.error?.message || resp.error?.type || 'validatePatch 预检失败',
+      nextAction: 'refresh-page-content',
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      failureCode: 'PREFLIGHT_ERROR',
+      message: error instanceof Error ? error.message : String(error),
+      nextAction: 'retry-after-init',
+    };
+  }
+}
+
+function buildEditPlanningPrompt(
+  userPrompt: string,
+  currentPage: number,
+  scope: ResumeAiScope,
+  regions: EditableRegionSummary[],
+): string {
+  const regionPayload = regions.map((r) => ({
+    regionId: r.regionId,
+    kind: r.kind,
+    originalText: r.text,
+  }));
+  return [
+    '你是 PDF 文档编辑助手。请严格返回一个 JSON 对象，不要输出多余解释文字。',
+    'JSON 格式：',
+    '{"reply":"给用户的中文说明","edits":[{"regionId":"...","originalText":"...","suggestedText":"...","summary":"修改理由","confidence":0.9}]}',
+    '约束：',
+    '1. 只能修改下面列表中的 regionId；originalText 必须与对应文本完全一致。',
+    '2. 如果无需修改或无法安全修改，edits 返回空数组 []，并在 reply 中说明原因。',
+    `范围：${scope}，当前页：第 ${currentPage + 1} 页。`,
+    `可编辑段落 JSON：\n${JSON.stringify(regionPayload)}`,
+    `用户需求：${userPrompt}`,
+  ].join('\n\n');
+}
+
+function extractJsonObject(rawText: string): RawAiPlanPayload | null {
+  const trimmed = rawText.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  try {
+    const parsed = JSON.parse(candidate) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as RawAiPlanPayload;
+    }
+    return null;
+  } catch {
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        const parsed = JSON.parse(candidate.slice(start, end + 1)) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as RawAiPlanPayload;
+        }
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+let suggestionSeq = 0;
+
 // ── Public API (signatures kept identical to original Rust-backed version) ──
 
 export async function planResumeAiEdits(
-  _request: PlanResumeAiRequest,
+  request: PlanResumeAiRequest,
 ): Promise<ResumeAiPlanResult> {
-  // Stage C 不做 PDF 改写。返回空建议。
-  return { reply: '', suggestions: [], warnings: [] };
+  const regions = readActiveEditableRegions();
+  if (regions.length === 0) {
+    const reply = await callGemini(request.apiKey, toGeminiContents(request.history, request.prompt));
+    return {
+      reply,
+      suggestions: [],
+      warnings: ['NO_EDITABLE_REGIONS: 当前页未加载可编辑段落，已退回纯对话模式'],
+    };
+  }
+
+  const planningPrompt = buildEditPlanningPrompt(
+    request.prompt,
+    request.currentPage,
+    request.scope,
+    regions,
+  );
+  const rawReply = await callGemini(request.apiKey, toGeminiContents(request.history, planningPrompt));
+  const parsed = extractJsonObject(rawReply);
+  if (!parsed) {
+    return {
+      reply: rawReply,
+      suggestions: [],
+      warnings: ['INVALID_PLAN_JSON: 模型未返回结构化修改 JSON，已按纯回复展示'],
+    };
+  }
+
+  const docSession = getDocumentSession();
+  const regionMap = new Map(regions.map((r) => [r.regionId, r]));
+  const suggestions: ResumeAiSuggestion[] = [];
+  const warnings: string[] = [];
+
+  for (const edit of Array.isArray(parsed.edits) ? parsed.edits : []) {
+    const regionId = typeof edit.regionId === 'string' ? edit.regionId.trim() : '';
+    const originalText = typeof edit.originalText === 'string' ? edit.originalText : '';
+    const suggestedText = typeof edit.suggestedText === 'string'
+      ? edit.suggestedText
+      : typeof edit.replacement === 'string'
+        ? edit.replacement
+        : '';
+    const summary = typeof edit.summary === 'string' && edit.summary.trim().length > 0
+      ? edit.summary.trim()
+      : 'AI 文本优化建议';
+    const confidence = typeof edit.confidence === 'number' && Number.isFinite(edit.confidence)
+      ? Math.max(0, Math.min(1, edit.confidence))
+      : 0.8;
+
+    const region = regionMap.get(regionId);
+    if (!region) {
+      warnings.push(`REGION_NOT_FOUND: 未在当前页找到区域 ${regionId || '(empty)'} (nextAction=refresh-page-content)`);
+      continue;
+    }
+    if (normalizeWhitespace(originalText) !== normalizeWhitespace(region.text)) {
+      warnings.push(`ORIGINAL_TEXT_MISMATCH: 区域 ${regionId} 原文不匹配 (nextAction=refresh-page-content)`);
+      continue;
+    }
+    if (normalizeWhitespace(suggestedText) === normalizeWhitespace(region.text)) {
+      continue;
+    }
+
+    const rawPatch = docSession?.buildRegionPatch?.(
+      region.pageIndex,
+      region.regionId,
+      region.kind,
+      region.text,
+      suggestedText,
+    ) as PdfPersistableRegionPatch | null | undefined;
+    if (!rawPatch) {
+      warnings.push(`PATCH_BUILD_FAILED: 无法为区域 ${regionId} 构造补丁 (nextAction=refresh-page-content)`);
+      continue;
+    }
+
+    const preflight = validatePatchPreflight(rawPatch);
+    if (!preflight.ok) {
+      warnings.push(`${preflight.failureCode || 'PREFLIGHT_REJECTED'}: ${preflight.message || '预检未通过'} (nextAction=${preflight.nextAction || 'refresh-page-content'})`);
+      continue;
+    }
+
+    suggestionSeq += 1;
+    suggestions.push({
+      id: `ai-sug-${Date.now()}-${suggestionSeq}`,
+      path: request.path,
+      pageIndex: region.pageIndex,
+      regionId: region.regionId,
+      kind: region.kind,
+      summary,
+      originalText: region.text,
+      suggestedText,
+      confidence,
+      patch: rawPatch,
+      state: 'pending',
+    });
+  }
+
+  return {
+    reply: typeof parsed.reply === 'string' && parsed.reply.trim().length > 0
+      ? parsed.reply.trim()
+      : suggestions.length > 0
+        ? `已生成 ${suggestions.length} 条可安全应用的修改建议`
+        : '已完成分析，但未生成需要修改的段落建议',
+    suggestions,
+    warnings,
+  };
 }
 
 export async function applyResumeAiEdits(
   request: ApplyResumeAiRequest,
-): Promise<{ path: string }> {
-  return { path: request.targetPath ?? request.path };
+): Promise<{
+  path: string;
+  appliedCount: number;
+  failed: Array<{ id: string; failureCode: string; message: string; nextAction: string }>;
+}> {
+  const docSession = getDocumentSession();
+  const failed: Array<{ id: string; failureCode: string; message: string; nextAction: string }> = [];
+  let appliedCount = 0;
+
+  for (const suggestion of request.suggestions) {
+    const preflight = validatePatchPreflight(suggestion.patch);
+    if (!preflight.ok) {
+      failed.push({
+        id: suggestion.id,
+        failureCode: preflight.failureCode || 'PREFLIGHT_REJECTED',
+        message: preflight.message || '补丁预检未通过',
+        nextAction: preflight.nextAction || 'refresh-page-content',
+      });
+      continue;
+    }
+    try {
+      docSession?.applyPatch?.(suggestion.patch);
+      appliedCount += 1;
+    } catch (error) {
+      failed.push({
+        id: suggestion.id,
+        failureCode: 'APPLY_PATCH_FAILED',
+        message: error instanceof Error ? error.message : String(error),
+        nextAction: 'retry-after-refresh',
+      });
+    }
+  }
+
+  return {
+    path: request.targetPath ?? request.path,
+    appliedCount,
+    failed,
+  };
 }
 
 export async function syncResumeAiSession(
@@ -188,9 +475,22 @@ export async function submitResumeAiPrompt(
   state.turns.push({ role: 'user', text: request.prompt });
 
   try {
-    const reply = await callGemini(request.apiKey, toGeminiContents(state.turns.slice(0, -1), request.prompt));
-    state.turns.push({ role: 'assistant', text: reply });
-    return makeView(state, request.path);
+    const plan = await planResumeAiEdits({
+      apiKey: request.apiKey,
+      currentPage: request.currentPage,
+      history: state.turns.slice(0, -1),
+      path: request.path,
+      prompt: request.prompt,
+      scope: request.scope,
+    });
+    state.turns.push({ role: 'assistant', text: plan.reply });
+    if (plan.suggestions.length > 0) {
+      state.suggestions = [...state.suggestions, ...plan.suggestions];
+    }
+    const notice = plan.warnings && plan.warnings.length > 0
+      ? `部分建议未通过校验 (${plan.warnings.length}): ${plan.warnings[0]}`
+      : undefined;
+    return makeView(state, request.path, notice);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     state.turns.push({ role: 'assistant', text: `[出错] ${message}` });

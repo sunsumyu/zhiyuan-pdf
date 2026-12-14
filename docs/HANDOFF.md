@@ -4,6 +4,19 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-14（十二）— 接入 AI 编辑 PDF 全链路（Phase 3：结构化规划 + 零副作用预检 + 一键应用）
+
+- **背景**：`src/bridge/ai/resume_ai_client.ts` 中的 `planResumeAiEdits` 与 `applyResumeAiEdits` 长期为空桩，AI 面板仅支持纯对话，无法读取当前页段落并生成可验证的修改建议。参考极光 PDF 逆向报告（`docs/archive/2026-12-13-jiguang-pdf-reverse-engineering.md`）中的 `pageContent` 事务协议（`get` / `apply` / `validateOnly` / `failureCode` / `nextAction`），打通全链路。
+- **修复**：
+  - `crates/pdf-viewer-ui/src/document/document_api.rs`：新增只读方法 `DocumentSession::readEditableRegions()`，从当前页 `paint_plan` 导出 `regionId`、`kind`、`text` 供 AI 规划引用。
+  - `src/bridge/ai/resume_ai_client.ts`：
+    - `planResumeAiEdits`：注入当前页可编辑段落要求 Gemini 返回结构化 JSON；解析后逐条校验 `regionId`、`originalText`（归一化匹配）、通过 `DocumentSession.buildRegionPatch` 构造补丁并经 `EditorSession.validatePatch` 做零副作用预检；失败返回 `REGION_NOT_FOUND` / `ORIGINAL_TEXT_MISMATCH` / `PREFLIGHT_REJECTED` 与 `nextAction=refresh-page-content`，不盲目修改；无可用区域或非 JSON 回复时平滑退回纯对话。
+    - `applyResumeAiEdits`：应用前逐条执行 `validatePatch` 预检，返回 `{ path, appliedCount, failed }`。
+    - `submitResumeAiPrompt`：接入 `planResumeAiEdits`，自动把已通过预检的建议写入会话供面板一键应用。
+- **红灯契约**（`src/__tests__/resume_ai_edit_bridge.test.ts`，前红 3/4 → 后绿 4/4）：
+  覆盖段落注入与 fenced JSON 解析、`validatePatch` 预检、错误 `originalText`/缺失 `regionId` 拒绝、`submitResumeAiPrompt` 建议填充与 `applyResumeAiEdits` 预检拦截。
+- **门禁全绿**：clippy（ui native + core+ui wasm32 `--all-targets`）**0 warning** / `wasm:pdf-viewer-ui` + `wasm-pack` **38** / vitest **74 文件 351 例** / `tsc && vite build` 通过 / `e2e:build` + `e2e:real` 验证通过（见本提交记录）。
+
 ## 会话 2026-12-14（十一）— PDF 虚线/图片仿射矩阵与 Overlay 下划线修复（Phase 2）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-14-pdf-dash-image-matrix-and-overlay-underline.md`）：
