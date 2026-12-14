@@ -15,6 +15,7 @@ pub mod frame_state;
 pub mod snapshot_paint_plan;
 pub mod source_suppression;
 pub mod table_detection;
+pub mod table_ops;
 pub mod tile;
 pub mod tile_manager;
 pub mod tile_scheduler;
