@@ -253,14 +253,14 @@ function buildDeferredRegionPatch(
   };
 }
 
-function extractJsonObject(rawText: string): RawAiPlanPayload | null {
+export function extractJsonObject<T = RawAiPlanPayload>(rawText: string): T | null {
   const trimmed = rawText.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const candidate = fenced ? fenced[1].trim() : trimmed;
   try {
     const parsed = JSON.parse(candidate) as unknown;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as RawAiPlanPayload;
+      return parsed as T;
     }
     return null;
   } catch {
@@ -270,7 +270,7 @@ function extractJsonObject(rawText: string): RawAiPlanPayload | null {
       try {
         const parsed = JSON.parse(candidate.slice(start, end + 1)) as unknown;
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed as RawAiPlanPayload;
+          return parsed as T;
         }
       } catch {
         return null;
