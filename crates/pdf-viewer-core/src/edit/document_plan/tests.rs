@@ -515,6 +515,7 @@ fn bullet_image(id: &str, x: f32, y: f32, size: f32) -> VectorRenderObject {
         width: size,
         height: size,
         z_index: 1,
+        ..Default::default()
     })
 }
 fn decorative_path(id: &str, x: f32, y: f32, width: f32, height: f32) -> VectorRenderObject {

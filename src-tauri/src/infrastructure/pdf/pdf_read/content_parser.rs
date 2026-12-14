@@ -68,6 +68,28 @@ pub fn parse_content_stream(
                     state.miter_limit = v;
                 }
             }
+            "d" => {
+                if let Some(arr) = op.operands.first().and_then(|o| o.as_array().ok()) {
+                    state.dash_array = arr
+                        .iter()
+                        .filter_map(|o| {
+                            o.as_float()
+                                .ok()
+                                .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                        })
+                        .filter(|v| v.is_finite() && *v >= 0.0)
+                        .collect();
+                }
+                if let Some(phase) = op.operands.get(1).and_then(|o| {
+                    o.as_float()
+                        .ok()
+                        .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                }) {
+                    if phase.is_finite() {
+                        state.dash_phase = phase;
+                    }
+                }
+            }
             "g" => {
                 if let Ok(p) = operands_to_f32(&op.operands) {
                     if let Some(&gray) = p.first() {
@@ -508,6 +530,8 @@ pub fn parse_content_stream(
                         line_cap: state.line_cap,
                         line_join: state.line_join,
                         miter_limit: state.miter_limit,
+                        dash_array: state.dash_array.clone(),
+                        dash_phase: state.dash_phase,
                         even_odd,
                         z_index: *obj_counter,
                         ..Default::default()

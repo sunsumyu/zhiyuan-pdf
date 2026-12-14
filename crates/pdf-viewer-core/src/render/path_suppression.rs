@@ -216,6 +216,7 @@ mod tests {
             width: 420.0,
             height,
             z_index: 1,
+            ..Default::default()
         })
     }
 

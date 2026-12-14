@@ -95,6 +95,14 @@ impl CanvasRenderer {
         if path.miter_limit > 0.0 {
             self.ctx.set_miter_limit(path.miter_limit as f64);
         }
+        if !path.dash_array.is_empty() {
+            let dashes = js_sys::Array::new();
+            for &v in &path.dash_array {
+                dashes.push(&JsValue::from_f64(v as f64));
+            }
+            let _ = self.ctx.set_line_dash(&dashes);
+            self.ctx.set_line_dash_offset(path.dash_phase as f64);
+        }
         self.ctx.begin_path();
         for seg in &path.segments {
             match seg.command.as_str() {
@@ -170,26 +178,61 @@ impl CanvasRenderer {
                 dbg_field("height", image.height),
             ],
         );
+        let has_matrix =
+            image.a.abs() > 1e-4 || image.b.abs() > 1e-4 || image.c.abs() > 1e-4 || image.d.abs() > 1e-4;
+        let needs_affine_transform = has_matrix
+            && (image.b.abs() > 1e-4
+                || image.c.abs() > 1e-4
+                || image.a < 0.0
+                || image.d < 0.0);
         let img_val = image_provider.get(&JsValue::from_str(&image.id));
         if let Ok(img_js) = img_val.clone().dyn_into::<web_sys::HtmlImageElement>() {
             self.ctx.save();
-            let _ = self.ctx.draw_image_with_html_image_element_and_dw_and_dh(
-                &img_js,
-                image.x as f64,
-                image.y as f64,
-                image.width as f64,
-                image.height as f64,
-            );
+            if needs_affine_transform {
+                let _ = self.ctx.transform(
+                    image.a as f64,
+                    -(image.b as f64),
+                    -(image.c as f64),
+                    image.d as f64,
+                    (image.e + image.c) as f64,
+                    (image.f - image.d) as f64,
+                );
+                let _ = self
+                    .ctx
+                    .draw_image_with_html_image_element_and_dw_and_dh(&img_js, 0.0, 0.0, 1.0, 1.0);
+            } else {
+                let _ = self.ctx.draw_image_with_html_image_element_and_dw_and_dh(
+                    &img_js,
+                    image.x as f64,
+                    image.y as f64,
+                    image.width as f64,
+                    image.height as f64,
+                );
+            }
             self.ctx.restore();
         } else if let Ok(img_js) = img_val.dyn_into::<web_sys::ImageBitmap>() {
             self.ctx.save();
-            let _ = self.ctx.draw_image_with_image_bitmap_and_dw_and_dh(
-                &img_js,
-                image.x as f64,
-                image.y as f64,
-                image.width as f64,
-                image.height as f64,
-            );
+            if needs_affine_transform {
+                let _ = self.ctx.transform(
+                    image.a as f64,
+                    -(image.b as f64),
+                    -(image.c as f64),
+                    image.d as f64,
+                    (image.e + image.c) as f64,
+                    (image.f - image.d) as f64,
+                );
+                let _ = self
+                    .ctx
+                    .draw_image_with_image_bitmap_and_dw_and_dh(&img_js, 0.0, 0.0, 1.0, 1.0);
+            } else {
+                let _ = self.ctx.draw_image_with_image_bitmap_and_dw_and_dh(
+                    &img_js,
+                    image.x as f64,
+                    image.y as f64,
+                    image.width as f64,
+                    image.height as f64,
+                );
+            }
             self.ctx.restore();
         }
     }

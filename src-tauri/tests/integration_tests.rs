@@ -1320,3 +1320,36 @@ fn content_parser_preserves_bezier_curves_subpaths_line_styles_and_evenodd() {
         p.segments
     );
 }
+
+#[test]
+fn content_parser_preserves_line_dash_array_and_phase() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::RenderObject;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    let stream_bytes = b"[4 2] 1.5 d\n0 0 m 50 0 l S\n";
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        stream_bytes.to_vec(),
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (_, objects) = parse_page_content_for_test(&doc, 1);
+    let paths: Vec<_> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 1, "expected 1 path object, got {}", paths.len());
+    let p = paths[0];
+    assert_eq!(p.dash_array, vec![4.0_f32, 2.0_f32]);
+    assert!(
+        (p.dash_phase - 1.5).abs() < 0.01,
+        "dash phase must be 1.5, got {}",
+        p.dash_phase
+    );
+}

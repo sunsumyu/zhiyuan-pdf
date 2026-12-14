@@ -123,6 +123,10 @@ pub struct NativePathModel {
     #[serde(default, skip_serializing_if = "is_zero_u8")]
     pub line_join: u8,
     pub miter_limit: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dash_array: Vec<f32>,
+    #[serde(default, skip_serializing_if = "is_zero_f32")]
+    pub dash_phase: f32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub even_odd: bool,
     #[serde(default = "default_alpha", skip_serializing_if = "is_default_alpha")]
@@ -157,6 +161,8 @@ impl Default for NativePathModel {
             line_cap: 0,
             line_join: 0,
             miter_limit: 0.0,
+            dash_array: Vec::new(),
+            dash_phase: 0.0,
             even_odd: false,
             alpha: default_alpha(),
             z_index: 0,
@@ -167,6 +173,9 @@ impl Default for NativePathModel {
 }
 fn is_zero_u8(v: &u8) -> bool {
     *v == 0
+}
+fn is_zero_f32(v: &f32) -> bool {
+    v.abs() < 0.0001
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

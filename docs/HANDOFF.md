@@ -4,6 +4,22 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-14（十一）— PDF 虚线/图片仿射矩阵与 Overlay 下划线修复（Phase 2）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-14-pdf-dash-image-matrix-and-overlay-underline.md`）：
+  ① `GraphicsState` / `content_parser.rs` 忽略 PDF 虚线操作符 `d`（`[d1 d2 ...] phase d`），`NativePathModel`/`VectorPathObject` 缺失 `dash_array`/`dash_phase`，`draw_path_object` 未调用 `set_line_dash`/`set_line_dash_offset`；
+  ② `VectorImageObject` 丢失 `NativeImageModel` 的 CTM `a..f` 分量，`draw_image_object` 恒走轴对齐绘制，导致旋转/翻转/斜切图片方向错误；
+  ③ `canvas_overlay.rs` 的 4 处 `draw_text_run*` 调用（第 118/141/174/396 行）硬编码 `is_underline: false`，实时编辑预览丢失下划线。
+- **修复**：
+  - `src-tauri/src/infrastructure/pdf/pdf_read/graphics_state.rs`、`models.rs`、`content_parser.rs`：解析 `d` 操作符并透传 `dash_array` / `dash_phase`（`serde(default)`）。
+  - `crates/pdf-viewer-core/src/models/vector.rs`：`VectorPathObject` 增加 `dash_array`/`dash_phase`，`VectorImageObject` 增加 `a..f`（均 `serde(default)`）；同步更新两处测试构造（`document_plan/tests.rs`、`path_suppression.rs`）。
+  - `crates/pdf-viewer-ui/src/render/canvas/vector.rs`：`draw_path_object` 设置 `set_line_dash` 与 `set_line_dash_offset`；`draw_image_object` 对非轴对齐/翻转图片走 `ctx.transform(a, -b, -c, d, e + c, f - d)` + `draw_image(..., 0, 0, 1, 1)`，轴对齐图片保留原快速路径。
+  - `crates/pdf-viewer-ui/src/render/canvas_overlay.rs`：4 处 `is_underline: false` 全部改为 `run.style.is_underline`。
+- **红灯契约**（前红 → 后绿）：
+  - `src-tauri/tests/integration_tests.rs`：`content_parser_preserves_line_dash_array_and_phase`
+  - `src/__tests__/pdf_phase2_rendering_contracts.test.ts`（4 例，源码契约抓出额外 2 处 `is_underline: false`）
+- **门禁全绿**：`pdf-viewer-standalone` unit **152** + integration **29** / core **297** / clippy（core+standalone `--all-targets` + ui native + core+ui wasm32 `--all-targets`）**0 warning** / `wasm:pdf-viewer-ui` + `wasm-pack` **38** / vitest **73 文件 347 例**（最后单文件 4/4 复跑全绿）/ `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-13（十）— PDF 矢量显示准确性修复（Phase 1：Bézier 曲线/多子路径/线样式/`even-odd`）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-13-pdf-vector-rendering-accuracy-gaps.md`）：

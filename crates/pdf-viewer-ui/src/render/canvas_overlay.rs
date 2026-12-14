@@ -115,7 +115,7 @@ fn draw_editor_marker_page(
                             font_name: &run.style.font_name,
                             font_weight: if run.style.is_bold { "bold" } else { "normal" },
                             font_style: if run.style.is_italic { "italic" } else { "normal" },
-                            is_underline: false,
+                            is_underline: run.style.is_underline,
                             render_mode: 0,
                             char_origins: None,
                         },
@@ -138,7 +138,7 @@ fn draw_editor_marker_page(
                         font_name: &run.style.font_name,
                         font_weight: if run.style.is_bold { "bold" } else { "normal" },
                         font_style: if run.style.is_italic { "italic" } else { "normal" },
-                        is_underline: false,
+                        is_underline: run.style.is_underline,
                         render_mode: 0,
                         char_origins: if run.char_origins.is_empty() {
                             None
@@ -171,7 +171,7 @@ fn draw_editor_marker_page(
                 font_name: &run.style.font_name,
                 font_weight: if run.style.is_bold { "bold" } else { "normal" },
                 font_style: if run.style.is_italic { "italic" } else { "normal" },
-                is_underline: false,
+                is_underline: run.style.is_underline,
                 render_mode: 0,
                 char_origins: None,
             },
@@ -393,7 +393,7 @@ pub(crate) fn draw_persisted_paragraph_overlay_page(
                 font_name: &run.style.font_name,
                 font_weight: if run.style.is_bold { "bold" } else { "normal" },
                 font_style: if run.style.is_italic { "italic" } else { "normal" },
-                is_underline: false,
+                is_underline: run.style.is_underline,
                 render_mode: 0,
                 char_origins: if run.char_origins.is_empty() {
                     None

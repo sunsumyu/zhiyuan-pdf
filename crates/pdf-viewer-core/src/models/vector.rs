@@ -31,6 +31,10 @@ pub struct VectorPathObject {
     #[serde(default)]
     pub miter_limit: f32,
     #[serde(default)]
+    pub dash_array: Vec<f32>,
+    #[serde(default)]
+    pub dash_phase: f32,
+    #[serde(default)]
     pub even_odd: bool,
     #[serde(default)]
     pub z_index: usize,
@@ -55,6 +59,18 @@ pub struct VectorImageObject {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+    #[serde(default)]
+    pub a: f32,
+    #[serde(default)]
+    pub b: f32,
+    #[serde(default)]
+    pub c: f32,
+    #[serde(default)]
+    pub d: f32,
+    #[serde(default)]
+    pub e: f32,
+    #[serde(default)]
+    pub f: f32,
     #[serde(default)]
     pub z_index: usize,
 }
@@ -168,6 +184,8 @@ mod tests {
             line_cap: 0,
             line_join: 0,
             miter_limit: 0.0,
+            dash_array: vec![],
+            dash_phase: 0.0,
             even_odd: false,
             z_index: 0,
             fill_color_index: None,
