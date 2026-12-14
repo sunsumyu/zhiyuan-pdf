@@ -295,6 +295,11 @@ impl CanvasRenderer {
             text_bbox,
             vec![dbg_field("runCount", text_obj.runs.len())],
         );
+        let has_clip = !text_obj.clip_paths.is_empty();
+        if has_clip {
+            self.ctx.save();
+            self.apply_clip_paths(&text_obj.clip_paths);
+        }
         for (run_index, run) in text_obj.runs.iter().enumerate() {
             if run.render_mode == 3 {
                 continue;
@@ -325,6 +330,9 @@ impl CanvasRenderer {
                 },
                 CoordinateMode::PageSpace,
             );
+        }
+        if has_clip {
+            self.ctx.restore();
         }
     }
 }

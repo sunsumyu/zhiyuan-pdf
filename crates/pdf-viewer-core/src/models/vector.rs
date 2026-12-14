@@ -95,6 +95,8 @@ pub struct VectorTextObject {
     #[serde(default)]
     pub runs: Vec<StyledRun>,
     #[serde(default)]
+    pub clip_paths: Vec<VectorClipPath>,
+    #[serde(default)]
     pub z_index: usize,
 }
 
@@ -137,6 +139,7 @@ impl VectorPageModel {
                     for run in &mut t.runs {
                         run.flip_y(h);
                     }
+                    flip_y_clip_paths(&mut t.clip_paths, h);
                 }
                 VectorRenderObject::Path(p) => {
                     for seg in &mut p.segments {
@@ -217,6 +220,33 @@ mod tests {
             z_index: 0,
             fill_color_index: None,
             stroke_color_index: None,
+        }
+    }
+
+    #[test]
+    fn flip_y_flips_text_object_clip_paths() {
+        let mut model = VectorPageModel {
+            height: 800.0,
+            objects: vec![VectorRenderObject::Text(VectorTextObject {
+                id: "txt1".into(),
+                clip_paths: vec![VectorClipPath {
+                    segments: vec![VectorPathSegment {
+                        command: "move".into(),
+                        points: vec![[20.0, 600.0]],
+                    }],
+                    even_odd: true,
+                }],
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        model.flip_y();
+        match &model.objects[0] {
+            VectorRenderObject::Text(t) => {
+                assert!((t.clip_paths[0].segments[0].points[0][1] - 200.0).abs() < 0.01);
+                assert!(t.clip_paths[0].even_odd);
+            }
+            _ => unreachable!(),
         }
     }
 

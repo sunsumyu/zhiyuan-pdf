@@ -284,6 +284,7 @@ mod tests {
                         },
                     ],
                     z_index: 10,
+                    ..Default::default()
                 }),
             ],
             ..Default::default()

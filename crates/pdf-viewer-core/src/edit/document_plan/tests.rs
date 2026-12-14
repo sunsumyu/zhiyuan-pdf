@@ -394,6 +394,7 @@ fn prefers_vector_source() {
                 test_styled_run("nchor", 55.0, 25.0, 2),
             ],
             z_index: 0,
+            ..Default::default()
         })],
         ..Default::default()
     };
@@ -442,6 +443,7 @@ fn keeps_overlay_source() {
                 0,
             )],
             z_index: 0,
+            ..Default::default()
         })],
         ..Default::default()
     };
@@ -496,6 +498,7 @@ fn uses_vector_geometry() {
                 0,
             )],
             z_index: 0,
+            ..Default::default()
         })],
         ..Default::default()
     };

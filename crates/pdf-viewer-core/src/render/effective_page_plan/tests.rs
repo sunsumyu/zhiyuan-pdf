@@ -811,6 +811,7 @@ fn handles_z_index_order() {
                     font_size: 12.0,
                     ..Default::default()
                 }],
+                ..Default::default()
             }),
         ],
         ..Default::default()
