@@ -4,6 +4,20 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-14（十三）— PDF 真实裁剪路径 `W`/`W*` 与 `q`/`Q` 裁剪栈（Phase 4）
+
+- **根因**（详见 `docs/bug-postmortems/2026-12-14-pdf-clipping-paths-w-stack.md`）：
+  `content_parser.rs:209` 仅注释标记 `"W" | "W*"` 并在 `n`/绘制操作符处丢弃裁剪路径；`GraphicsState` 无 `clip_paths` 栈，路径与图片模型未携带裁剪信息，画布端也未调用 `clip()` / `clip_with_canvas_winding_rule(Evenodd)`。
+- **修复**：
+  - `src-tauri/src/infrastructure/pdf/models.rs` & `pdf_read/graphics_state.rs`：新增 `ClipPath` 与 `GraphicsState.clip_paths`（随 `q`/`Q` 自动保存与恢复），在 `NativePathModel`/`NativeImageModel` 上透传（`skip_serializing_if = "Vec::is_empty"`，同步 `flip_y`）。
+  - `src-tauri/src/infrastructure/pdf/pdf_read/content_parser.rs`：按 PDF 1.7 §8.5.4 用 `pending_clip: Option<bool>` 暂存 `W`/`W*`，在紧随其后的 `n` 或绘制操作符压入 `state.clip_paths`。
+  - `crates/pdf-viewer-core/src/models/vector.rs`：新增 `VectorClipPath` 并在 `VectorPathObject`/`VectorImageObject` 上承载 `clip_paths`（同步 `flip_y`）。
+  - `crates/pdf-viewer-ui/src/render/canvas/vector.rs`：抽取共享 `trace_path_segments`，新增 `apply_clip_paths`（支持 nonzero `clip()` 与 `Evenodd` 裁剪规则），在 `draw_path_object`/`draw_image_object` 的 `save()`/`restore()` 内应用。
+- **红灯契约**（前红 → 后绿）：
+  - `src-tauri/tests/integration_tests.rs`：`content_parser_applies_w_clip_path_and_restores_on_q`
+  - `src/__tests__/pdf_phase4_clip_path_contracts.test.ts`（2/2）
+- **门禁全绿**：`pdf-viewer-standalone` unit **152** + integration **30** / core **297** / clippy（core+standalone `--all-targets` + ui native + core+ui wasm32 `--all-targets`）**0 warning** / `wasm:pdf-viewer-ui` + `wasm-pack` **38** / vitest **75 文件 353 例** / `e2e:build` + `e2e:real` 全绿（S1、S2）。
+
 ## 会话 2026-12-14（十二）— 接入 AI 编辑 PDF 全链路（Phase 3：结构化规划 + 零副作用预检 + 一键应用）
 
 - **背景**：`src/bridge/ai/resume_ai_client.ts` 中的 `planResumeAiEdits` 与 `applyResumeAiEdits` 长期为空桩，AI 面板仅支持纯对话，无法读取当前页段落并生成可验证的修改建议。参考极光 PDF 逆向报告（`docs/archive/2026-12-13-jiguang-pdf-reverse-engineering.md`）中的 `pageContent` 事务协议（`get` / `apply` / `validateOnly` / `failureCode` / `nextAction`），打通全链路。

@@ -10,13 +10,64 @@ use crate::render::canvas_overlay::path_bbox_summary;
 use pdf_viewer_core::render::effective_page_plan::SuppressedVectorTextRuns;
 use pdf_viewer_core::render::viewport_culling::path_object_bbox;
 use pdf_viewer_core::models::{
-    BoundingBox, VectorImageObject, VectorPathObject, VectorRenderObject, VectorTextObject,
+    BoundingBox, VectorClipPath, VectorImageObject, VectorPathObject, VectorPathSegment,
+    VectorRenderObject, VectorTextObject,
 };
 use pdf_viewer_core::typography::font_resolver::resolve_font_face;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 
+fn trace_path_segments(ctx: &web_sys::CanvasRenderingContext2d, segments: &[VectorPathSegment]) {
+    for seg in segments {
+        match seg.command.as_str() {
+            "move" => {
+                if let Some([x, y]) = seg.points.first().copied() {
+                    ctx.move_to(x as f64, y as f64);
+                }
+            }
+            "line" => {
+                if let Some([x, y]) = seg.points.first().copied() {
+                    ctx.line_to(x as f64, y as f64);
+                }
+            }
+            "bezier" => {
+                if seg.points.len() >= 3 {
+                    let [c1x, c1y] = seg.points[0];
+                    let [c2x, c2y] = seg.points[1];
+                    let [ex, ey] = seg.points[2];
+                    ctx.bezier_curve_to(
+                        c1x as f64,
+                        c1y as f64,
+                        c2x as f64,
+                        c2y as f64,
+                        ex as f64,
+                        ey as f64,
+                    );
+                }
+            }
+            "close" => ctx.close_path(),
+            _ => {}
+        }
+    }
+}
+
 impl CanvasRenderer {
+    fn apply_clip_paths(&self, clip_paths: &[VectorClipPath]) {
+        for clip in clip_paths {
+            if clip.segments.is_empty() {
+                continue;
+            }
+            self.ctx.begin_path();
+            trace_path_segments(&self.ctx, &clip.segments);
+            if clip.even_odd {
+                self.ctx
+                    .clip_with_canvas_winding_rule(web_sys::CanvasWindingRule::Evenodd);
+            } else {
+                self.ctx.clip();
+            }
+        }
+    }
+
     pub(crate) fn draw_vector_object(
         &self,
         obj: &VectorRenderObject,
@@ -81,6 +132,7 @@ impl CanvasRenderer {
             }
         }
         self.ctx.save();
+        self.apply_clip_paths(&path.clip_paths);
         self.ctx.set_line_width(path.stroke_width.max(0.4) as f64);
         self.ctx.set_line_cap(match path.line_cap {
             1 => "round",
@@ -104,37 +156,7 @@ impl CanvasRenderer {
             self.ctx.set_line_dash_offset(path.dash_phase as f64);
         }
         self.ctx.begin_path();
-        for seg in &path.segments {
-            match seg.command.as_str() {
-                "move" => {
-                    if let Some([x, y]) = seg.points.first().copied() {
-                        self.ctx.move_to(x as f64, y as f64);
-                    }
-                }
-                "line" => {
-                    if let Some([x, y]) = seg.points.first().copied() {
-                        self.ctx.line_to(x as f64, y as f64);
-                    }
-                }
-                "bezier" => {
-                    if seg.points.len() >= 3 {
-                        let [c1x, c1y] = seg.points[0];
-                        let [c2x, c2y] = seg.points[1];
-                        let [ex, ey] = seg.points[2];
-                        self.ctx.bezier_curve_to(
-                            c1x as f64,
-                            c1y as f64,
-                            c2x as f64,
-                            c2y as f64,
-                            ex as f64,
-                            ey as f64,
-                        );
-                    }
-                }
-                "close" => self.ctx.close_path(),
-                _ => {}
-            }
-        }
+        trace_path_segments(&self.ctx, &path.segments);
         if path.fill {
             if let Some(color) = &path.fill_color {
                 self.ctx.set_fill_style_str(color);
@@ -188,6 +210,7 @@ impl CanvasRenderer {
         let img_val = image_provider.get(&JsValue::from_str(&image.id));
         if let Ok(img_js) = img_val.clone().dyn_into::<web_sys::HtmlImageElement>() {
             self.ctx.save();
+            self.apply_clip_paths(&image.clip_paths);
             if needs_affine_transform {
                 let _ = self.ctx.transform(
                     image.a as f64,
@@ -212,6 +235,7 @@ impl CanvasRenderer {
             self.ctx.restore();
         } else if let Ok(img_js) = img_val.dyn_into::<web_sys::ImageBitmap>() {
             self.ctx.save();
+            self.apply_clip_paths(&image.clip_paths);
             if needs_affine_transform {
                 let _ = self.ctx.transform(
                     image.a as f64,

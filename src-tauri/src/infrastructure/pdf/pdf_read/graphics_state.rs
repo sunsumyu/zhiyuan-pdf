@@ -1,4 +1,5 @@
 use crate::infrastructure::pdf::font::ParsedFont;
+use crate::infrastructure::pdf::models::ClipPath;
 use crate::infrastructure::pdf::text_state::TextState;
 use std::sync::Arc;
 
@@ -19,6 +20,7 @@ pub struct GraphicsState {
     pub miter_limit: f32,
     pub dash_array: Vec<f32>,
     pub dash_phase: f32,
+    pub clip_paths: Vec<ClipPath>,
     pub stroke_color: Option<String>,
     pub fill_color: Option<String>,
     pub fill_alpha: f32,
@@ -43,6 +45,7 @@ impl GraphicsState {
             miter_limit: 10.0,
             dash_array: Vec::new(),
             dash_phase: 0.0,
+            clip_paths: Vec::new(),
             stroke_color: None,
             fill_color: None,
             fill_alpha: 1.0,

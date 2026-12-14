@@ -104,6 +104,15 @@ pub struct PathSegment {
     pub points: Vec<[f32; 2]>,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipPath {
+    #[serde(default)]
+    pub segments: Vec<PathSegment>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub even_odd: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct NativePathModel {
@@ -129,6 +138,8 @@ pub struct NativePathModel {
     pub dash_phase: f32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub even_odd: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clip_paths: Vec<ClipPath>,
     #[serde(default = "default_alpha", skip_serializing_if = "is_default_alpha")]
     pub alpha: f32,
     pub z_index: usize,
@@ -143,6 +154,13 @@ impl NativePathModel {
         for seg in &mut self.segments {
             for p in &mut seg.points {
                 p[1] = h - p[1];
+            }
+        }
+        for clip in &mut self.clip_paths {
+            for seg in &mut clip.segments {
+                for p in &mut seg.points {
+                    p[1] = h - p[1];
+                }
             }
         }
     }
@@ -164,6 +182,7 @@ impl Default for NativePathModel {
             dash_array: Vec::new(),
             dash_phase: 0.0,
             even_odd: false,
+            clip_paths: Vec::new(),
             alpha: default_alpha(),
             z_index: 0,
             fill_color_index: None,
@@ -194,6 +213,8 @@ pub struct NativeImageModel {
     pub d: f32,
     pub e: f32,
     pub f: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clip_paths: Vec<ClipPath>,
     pub z_index: usize,
     pub extraction_method: String, // V206.32: "Standard" or "Fallback"
 }
@@ -254,6 +275,13 @@ impl NativeVectorPageModel {
                 RenderObject::Image(img) => {
                     img.y = h - img.y - img.height;
                     img.f = h - img.f;
+                    for clip in &mut img.clip_paths {
+                        for seg in &mut clip.segments {
+                            for p in &mut seg.points {
+                                p[1] = h - p[1];
+                            }
+                        }
+                    }
                 }
             }
         }

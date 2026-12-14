@@ -12,6 +12,15 @@ pub struct VectorPathSegment {
 
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
+pub struct VectorClipPath {
+    #[serde(default)]
+    pub segments: Vec<VectorPathSegment>,
+    #[serde(default)]
+    pub even_odd: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct VectorPathObject {
     pub id: String,
     #[serde(default)]
@@ -36,6 +45,8 @@ pub struct VectorPathObject {
     pub dash_phase: f32,
     #[serde(default)]
     pub even_odd: bool,
+    #[serde(default)]
+    pub clip_paths: Vec<VectorClipPath>,
     #[serde(default)]
     pub z_index: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,6 +82,8 @@ pub struct VectorImageObject {
     pub e: f32,
     #[serde(default)]
     pub f: f32,
+    #[serde(default)]
+    pub clip_paths: Vec<VectorClipPath>,
     #[serde(default)]
     pub z_index: usize,
 }
@@ -131,9 +144,23 @@ impl VectorPageModel {
                             pt[1] = h - pt[1];
                         }
                     }
+                    for clip in &mut p.clip_paths {
+                        for seg in &mut clip.segments {
+                            for pt in &mut seg.points {
+                                pt[1] = h - pt[1];
+                            }
+                        }
+                    }
                 }
                 VectorRenderObject::Image(img) => {
                     img.y = h - (img.y + img.height);
+                    for clip in &mut img.clip_paths {
+                        for seg in &mut clip.segments {
+                            for pt in &mut seg.points {
+                                pt[1] = h - pt[1];
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -187,6 +214,7 @@ mod tests {
             dash_array: vec![],
             dash_phase: 0.0,
             even_odd: false,
+            clip_paths: vec![],
             z_index: 0,
             fill_color_index: None,
             stroke_color_index: None,

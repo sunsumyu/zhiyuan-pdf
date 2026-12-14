@@ -23,6 +23,7 @@ pub fn parse_content_stream(
     let mut state_stack = Vec::new();
     let mut current_segments = Vec::new();
     let mut current_point: Option<[f32; 2]> = None;
+    let mut pending_clip: Option<bool> = None;
 
     for op in &content.operations {
         let op_str = op.operator.as_str();
@@ -203,11 +204,25 @@ pub fn parse_content_stream(
                     }
                 }
             }
-            // Clipping path operators: don't paint, just hint the clip. The path stays
-            // for the next painting operator (which may be `n` = no-op). Without `n`,
-            // segments leaked into following draw operators creating spurious giant rectangles.
-            "W" | "W*" => { /* clipping intent only - keep segments for next op */ }
+            // Clipping path operators (PDF 1.7 §8.5.4): defer applying until the
+            // next path-ending/painting operator (`n`, `S`, `f`, etc.).
+            "W" => {
+                pending_clip = Some(false);
+            }
+            "W*" => {
+                pending_clip = Some(true);
+            }
             "n" => {
+                if let Some(even_odd) = pending_clip.take() {
+                    if !current_segments.is_empty() {
+                        state.clip_paths.push(
+                            crate::infrastructure::pdf::models::ClipPath {
+                                segments: simplify_path_segments(current_segments.clone(), 0.1),
+                                even_odd,
+                            },
+                        );
+                    }
+                }
                 current_segments.clear();
                 current_point = None;
             }
@@ -486,6 +501,15 @@ pub fn parse_content_stream(
                 *obj_counter += 1;
                 current_point = None;
                 if !current_segments.is_empty() {
+                    let clip_paths_for_obj = state.clip_paths.clone();
+                    if let Some(clip_even_odd) = pending_clip.take() {
+                        state.clip_paths.push(
+                            crate::infrastructure::pdf::models::ClipPath {
+                                segments: simplify_path_segments(current_segments.clone(), 0.1),
+                                even_odd: clip_even_odd,
+                            },
+                        );
+                    }
                     let close_path = matches!(op_str, "s" | "b" | "b*");
                     if close_path {
                         current_segments.push(PathSegment {
@@ -533,6 +557,7 @@ pub fn parse_content_stream(
                         dash_array: state.dash_array.clone(),
                         dash_phase: state.dash_phase,
                         even_odd,
+                        clip_paths: clip_paths_for_obj,
                         z_index: *obj_counter,
                         ..Default::default()
                     }));
@@ -691,6 +716,7 @@ pub fn parse_content_stream(
                                                 d: ctm[3],
                                                 e: ctm[4],
                                                 f: ctm[5],
+                                                clip_paths: state.clip_paths.clone(),
                                                 z_index: *obj_counter,
                                                 extraction_method: if is_jpeg {
                                                     "JPEG".into()

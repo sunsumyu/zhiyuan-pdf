@@ -1353,3 +1353,45 @@ fn content_parser_preserves_line_dash_array_and_phase() {
         p.dash_phase
     );
 }
+
+#[test]
+fn content_parser_applies_w_clip_path_and_restores_on_q() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::RenderObject;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    let stream_bytes = b"\
+q 10 10 50 50 re W* n 0 0 100 100 re f Q\n\
+0 0 100 100 re f\n\
+";
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        stream_bytes.to_vec(),
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (_, objects) = parse_page_content_for_test(&doc, 1);
+    let paths: Vec<_> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 2, "expected 2 filled paths, got {}", paths.len());
+    assert_eq!(
+        paths[0].clip_paths.len(),
+        1,
+        "first path inside q..Q must carry the W* clip path"
+    );
+    assert!(
+        paths[0].clip_paths[0].even_odd,
+        "W* must set clip_path.even_odd = true"
+    );
+    assert!(
+        paths[1].clip_paths.is_empty(),
+        "second path after Q must have restored empty clip stack"
+    );
+}
