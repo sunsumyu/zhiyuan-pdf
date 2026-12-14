@@ -1,6 +1,13 @@
 import type { ViewerSessionSnapshot } from '../viewer/viewer_session';
 import type { DocumentEditApi, PdfRegionTextEdit } from '../document/document_edit_api';
 import {
+    applyFormat,
+    closeBlock,
+    openRegion,
+    readFormatState,
+    selectAll,
+} from '../editor/api';
+import {
     applyResumeAiEdits,
     markResumeAiSuggestionApplied,
     markResumeAiSuggestionFailed,
@@ -36,6 +43,43 @@ function toTextEdit(suggestion: ResumeAiSuggestion): PdfRegionTextEdit {
     };
 }
 
+function applySuggestionStyleIfPresent(suggestion: ResumeAiSuggestion): void {
+    const style = suggestion.style;
+    if (!style) {
+        return;
+    }
+    const opened = openRegion({
+        pageIndex: suggestion.pageIndex,
+        regionId: suggestion.regionId,
+        kind: suggestion.kind,
+        originalText: suggestion.suggestedText,
+    });
+    if (!opened?.ok) {
+        return;
+    }
+    try {
+        selectAll();
+        const current = readFormatState();
+        if (typeof style.bold === 'boolean' && current?.bold !== style.bold) {
+            applyFormat({ type: 'toggleBold' });
+        }
+        if (typeof style.italic === 'boolean' && current?.italic !== style.italic) {
+            applyFormat({ type: 'toggleItalic' });
+        }
+        if (typeof style.underline === 'boolean' && current?.underline !== style.underline) {
+            applyFormat({ type: 'toggleUnderline' });
+        }
+        if (style.color) {
+            applyFormat({ type: 'setColor', color: style.color });
+        }
+        if (typeof style.fontSize === 'number') {
+            applyFormat({ type: 'setFontSize', fontSize: style.fontSize });
+        }
+    } finally {
+        closeBlock();
+    }
+}
+
 export async function applySingleSuggestion(
     ctx: ApplyContext,
     suggestion: ResumeAiSuggestion,
@@ -53,6 +97,7 @@ export async function applySingleSuggestion(
         ctx.setCurrentPage(suggestion.pageIndex);
     }
     ctx.documentEdits.editRegionText(toTextEdit(suggestion), 'ai-apply-one');
+    applySuggestionStyleIfPresent(suggestion);
     const saveResult = await ctx.documentEdits.saveEdits('ai-apply-one');
     if (!saveResult.saved) {
         throw new Error(saveResult.errorMessage || '编辑器保存失败');
@@ -92,6 +137,7 @@ export async function applyAllPendingSuggestions(
         for (const suggestion of pageSuggestions) {
             try {
                 ctx.documentEdits.editRegionText(toTextEdit(suggestion), 'ai-apply-all');
+                applySuggestionStyleIfPresent(suggestion);
             } catch (error) {
                 failed.push({ id: suggestion.id, message: describeError(error) });
             }
