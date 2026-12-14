@@ -48,6 +48,44 @@ pub fn has_persistable_patches() -> bool {
     !collect_persistable_patches().is_empty()
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditableRegionSummary {
+    pub page_index: u16,
+    pub region_id: String,
+    pub kind: String,
+    pub text: String,
+}
+
+/// Read editable paragraph regions from the currently cached page paint plan.
+pub fn collect_editable_regions() -> Vec<EditableRegionSummary> {
+    with_page_state(|state| {
+        let Some(plan) = state.paint_plan.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for region in &plan.regions {
+            let text: String = region
+                .paragraphs
+                .iter()
+                .map(|p| p.runs.iter().map(|r| r.text.as_str()).collect::<String>())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            if text.trim().is_empty() {
+                continue;
+            }
+            out.push(EditableRegionSummary {
+                page_index: plan.page_index,
+                region_id: region.id.clone(),
+                kind: "paragraph-region".to_string(),
+                text,
+            });
+        }
+        out
+    })
+}
+
 pub fn collect_persistable_patches_js() -> JsValue {
     serde_wasm_bindgen::to_value(&collect_persistable_patches()).unwrap_or(JsValue::NULL)
 }

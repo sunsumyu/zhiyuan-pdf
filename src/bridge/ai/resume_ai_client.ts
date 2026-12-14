@@ -173,7 +173,6 @@ interface RawAiEditItem {
   regionId?: string;
   originalText?: string;
   suggestedText?: string;
-  replacement?: string;
   summary?: string;
   confidence?: number;
 }
@@ -397,11 +396,7 @@ export async function planResumeAiEdits(
       : request.currentPage;
     const regionId = typeof edit.regionId === 'string' ? edit.regionId.trim() : '';
     const originalText = typeof edit.originalText === 'string' ? edit.originalText : '';
-    const suggestedText = typeof edit.suggestedText === 'string'
-      ? edit.suggestedText
-      : typeof edit.replacement === 'string'
-        ? edit.replacement
-        : '';
+    const suggestedText = typeof edit.suggestedText === 'string' ? edit.suggestedText : '';
     const summary = typeof edit.summary === 'string' && edit.summary.trim().length > 0
       ? edit.summary.trim()
       : 'AI 文本优化建议';
@@ -492,6 +487,15 @@ export async function applyResumeAiEdits(
   let appliedCount = 0;
 
   for (const suggestion of request.suggestions) {
+    if (!Array.isArray(suggestion.patch.targetIndices) || suggestion.patch.targetIndices.length === 0) {
+      failed.push({
+        id: suggestion.id,
+        failureCode: 'DEFERRED_PATCH_NOT_MATERIALIZED',
+        message: `第 ${suggestion.pageIndex + 1} 页建议尚未物化为实体补丁，请通过编辑应用流程跳页构造`,
+        nextAction: 'navigate-and-materialize-via-editRegionText',
+      });
+      continue;
+    }
     const preflight = validatePatchPreflight(suggestion.patch);
     if (!preflight.ok) {
       failed.push({
@@ -561,7 +565,7 @@ export async function submitResumeAiPrompt(
       state.suggestions = [...state.suggestions, ...plan.suggestions];
     }
     const notice = plan.warnings && plan.warnings.length > 0
-      ? `部分建议未通过校验 (${plan.warnings.length}): ${plan.warnings[0]}`
+      ? `部分建议未通过校验 (${plan.warnings.length}): ${plan.warnings.join('；')}`
       : undefined;
     return makeView(state, request.path, notice);
   } catch (error) {

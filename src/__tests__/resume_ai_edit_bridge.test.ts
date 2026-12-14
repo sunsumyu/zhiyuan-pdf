@@ -246,4 +246,39 @@ describe('Phase 3 AI PDF editing bridge contract', () => {
         expect(mockDocumentSession.applyPatch).not.toHaveBeenCalled();
         expect(res.path).toBe('C:\\resume.pdf');
     });
+
+    it('applyResumeAiEdits refuses deferred placeholder patches with empty targetIndices', async () => {
+        const res = await applyResumeAiEdits({
+            path: 'C:\\resume.pdf',
+            suggestions: [
+                {
+                    id: 'sug-deferred-1',
+                    path: 'C:\\resume.pdf',
+                    pageIndex: 1,
+                    regionId: 'region-1',
+                    kind: 'paragraph-region',
+                    summary: '跨页延迟建议',
+                    originalText: '旧',
+                    suggestedText: '新',
+                    confidence: 0.9,
+                    state: 'pending',
+                    patch: {
+                        patchKey: '1:region-1',
+                        pageIndex: 1,
+                        regionId: 'region-1',
+                        originalText: '旧',
+                        newText: '新',
+                        source: 'paragraph-region',
+                        snapshot: {},
+                        targetIndices: [],
+                    },
+                },
+            ],
+        });
+
+        expect(mockDocumentSession.applyPatch).not.toHaveBeenCalled();
+        expect(mockEditorSession.validatePatch).not.toHaveBeenCalled();
+        expect(res.failed).toHaveLength(1);
+        expect(res.failed[0].failureCode).toBe('DEFERRED_PATCH_NOT_MATERIALIZED');
+    });
 });

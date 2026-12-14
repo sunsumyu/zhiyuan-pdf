@@ -4,6 +4,17 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-14（十五）— Matt 双轴 `code-review` 问题修复与 AI 失败重试按钮
+
+- **来源**：按 Matt 双轴 `code-review`（基准 `8703abc...HEAD`）排查出的真实缺陷与边界问题，叠加失败建议“重试应用”按钮增强。
+- **修复**：
+  - `crates/pdf-viewer-core/src/models/vector.rs`：修复 `VectorPageModel::flip_y` 漏翻 `img.f`（补齐单测 `flip_y_flips_image_matrix_f_and_clip_paths`），抽取共享 `flip_y_clip_paths` 消除重复循环。
+  - `src-tauri/tests/integration_tests.rs`：`content_parser_preserves_bezier_curves_subpaths_line_styles_and_evenodd` 补上 `assert!(p.even_odd)`。
+  - `crates/pdf-viewer-ui/src/document/patch_persistence.rs` & `document_api.rs`：将 `EditableRegionSummary` 与 `collect_editable_regions` 移出 `*_api.rs` 边缘层，仅保留委派调用（对齐 `AGENTS.md` §二）。
+  - `src/bridge/ai/resume_ai_client.ts`：`applyResumeAiEdits` 显式拦截 `targetIndices` 为空的延迟占位补丁（返回 `DEFERRED_PATCH_NOT_MATERIALIZED` 与 `nextAction=navigate-and-materialize-via-editRegionText`）；`submitResumeAiPrompt` 汇总展示全部 `warnings`；移除多余的 `replacement` 兜底别名。
+  - `src/bridge/ai/resume_ai_panel_view.ts`：失败建议按钮文案改为 `重试应用` 并保持可点击（契约 `src/__tests__/resume_ai_retry_contract.test.ts`）。
+- **门禁全绿**：core **298** / 集成测试 `even_odd` 断言通过 / wasm32 `clippy --all-targets` **0 warning** / `wasm:pdf-viewer-ui` 通过 / vitest **77 文件 358 例** / `tsc && vite build` 通过。
+
 ## 会话 2026-12-14（十四）— AI 整份文档多页规划（Phase 5：`whole-document` scope）
 
 - **目标**：补齐 `whole-document` 模式下跨页段落采集、统一规划与安全应用链路，同时避免跨页同 `regionId` 碰撞（与 P0-1 `scoped_region_key` 对齐）。

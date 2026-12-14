@@ -1307,6 +1307,7 @@ fn content_parser_preserves_bezier_curves_subpaths_line_styles_and_evenodd() {
         "integer '5 M' must propagate to NativePathModel.miter_limit, got {}",
         p.miter_limit
     );
+    assert!(p.even_odd, "B* must propagate NativePathModel.even_odd = true");
     let bezier_count = p.segments.iter().filter(|s| s.command == "bezier").count();
     assert_eq!(
         bezier_count, 3,

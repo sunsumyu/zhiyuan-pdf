@@ -144,23 +144,12 @@ impl VectorPageModel {
                             pt[1] = h - pt[1];
                         }
                     }
-                    for clip in &mut p.clip_paths {
-                        for seg in &mut clip.segments {
-                            for pt in &mut seg.points {
-                                pt[1] = h - pt[1];
-                            }
-                        }
-                    }
+                    flip_y_clip_paths(&mut p.clip_paths, h);
                 }
                 VectorRenderObject::Image(img) => {
                     img.y = h - (img.y + img.height);
-                    for clip in &mut img.clip_paths {
-                        for seg in &mut clip.segments {
-                            for pt in &mut seg.points {
-                                pt[1] = h - pt[1];
-                            }
-                        }
-                    }
+                    img.f = h - img.f;
+                    flip_y_clip_paths(&mut img.clip_paths, h);
                 }
             }
         }
@@ -185,6 +174,16 @@ impl VectorPageModel {
                         p.stroke_color = Some(color.clone());
                     }
                 }
+            }
+        }
+    }
+}
+
+fn flip_y_clip_paths(clip_paths: &mut [VectorClipPath], h: f32) {
+    for clip in clip_paths {
+        for seg in &mut clip.segments {
+            for pt in &mut seg.points {
+                pt[1] = h - pt[1];
             }
         }
     }
@@ -218,6 +217,39 @@ mod tests {
             z_index: 0,
             fill_color_index: None,
             stroke_color_index: None,
+        }
+    }
+
+    #[test]
+    fn flip_y_flips_image_matrix_f_and_clip_paths() {
+        let mut model = VectorPageModel {
+            height: 800.0,
+            objects: vec![VectorRenderObject::Image(VectorImageObject {
+                id: "img1".into(),
+                x: 20.0,
+                y: 700.0,
+                width: 100.0,
+                height: 50.0,
+                f: 700.0,
+                clip_paths: vec![VectorClipPath {
+                    segments: vec![VectorPathSegment {
+                        command: "move".into(),
+                        points: vec![[10.0, 650.0]],
+                    }],
+                    even_odd: true,
+                }],
+                ..Default::default()
+            })],
+            ..Default::default()
+        };
+        model.flip_y();
+        match &model.objects[0] {
+            VectorRenderObject::Image(img) => {
+                assert!((img.y - 50.0).abs() < 0.01);
+                assert!((img.f - 100.0).abs() < 0.01, "img.f must flip to h - f");
+                assert!((img.clip_paths[0].segments[0].points[0][1] - 150.0).abs() < 0.01);
+            }
+            _ => unreachable!(),
         }
     }
 

@@ -134,7 +134,11 @@ function createSuggestionCard(
   actionButton.dataset.aiAction = 'apply-suggestion';
   actionButton.dataset.suggestionId = suggestion.id;
   actionButton.disabled = suggestion.state === 'applied' || args.isBusy;
-  actionButton.textContent = suggestion.state === 'applied' ? '已应用' : '应用这条';
+  actionButton.textContent = suggestion.state === 'applied'
+    ? '已应用'
+    : suggestion.state === 'failed'
+      ? '重试应用'
+      : '应用这条';
   actionButton.onpointerdown = (event) => {
     event.preventDefault();
     event.stopPropagation();
