@@ -160,6 +160,14 @@ impl DocumentSession {
         to_value(&regions).unwrap_or(JsValue::NULL)
     }
 
+    /// Detect bordered tables on the currently cached page vector model
+    /// (auto-skips at `>= 5000` objects).
+    #[wasm_bindgen(js_name = "readPageTables")]
+    pub fn read_page_tables(&self) -> JsValue {
+        let result = crate::document::patch_persistence::detect_active_page_tables();
+        to_value(&result).unwrap_or(JsValue::NULL)
+    }
+
     /// Apply region text replacements.
     #[wasm_bindgen(js_name = "applyRegionReplacements")]
     pub fn apply_region_replacements(

@@ -4,6 +4,13 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-15（十六）— Phase D 表格只读识别与 5000 对象熔断（Ticket 04）
+
+- **归属**：对齐 Matt 审查后的 v2 计划与 `AGENTS.md` §二。
+  - `crates/pdf-viewer-core/src/render/table_detection.rs`（纯计算、热路径零日志）：基于横竖线网格与文本中心点提取表格结构；单页对象数 `>= 5000`（`0x1388`）立即熔断并返回 `recognitionSkipped: true` 与 `skipReason`。
+  - `crates/pdf-viewer-ui/src/document/patch_persistence.rs` & `document_api.rs`：`detect_active_page_tables()` 封装状态读取并委派 core，`DocumentSession::readPageTables()` 仅做薄导出。
+- **验证全绿**：core **300** / wasm32 `clippy --all-targets` **0 warning** / `wasm:pdf-viewer-ui` + `wasm-pack` **38** / vitest **82 文件 370 例**。
+
 ## 会话 2026-12-14（十五）— Matt 双轴 `code-review` 问题修复与 AI 失败重试按钮
 
 - **来源**：按 Matt 双轴 `code-review`（基准 `8703abc...HEAD`）排查出的真实缺陷与边界问题，叠加失败建议“重试应用”按钮增强。

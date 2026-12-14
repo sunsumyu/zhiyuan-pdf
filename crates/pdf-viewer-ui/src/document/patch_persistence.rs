@@ -86,6 +86,19 @@ pub fn collect_editable_regions() -> Vec<EditableRegionSummary> {
     })
 }
 
+/// Detect bordered tables on the currently cached page vector model.
+pub fn detect_active_page_tables() -> pdf_viewer_core::render::table_detection::TableDetectionResult {
+    with_page_state(|state| match state.vector_model.as_ref() {
+        Some(model) => pdf_viewer_core::render::table_detection::detect_tables_from_page(model),
+        None => pdf_viewer_core::render::table_detection::TableDetectionResult {
+            tables: Vec::new(),
+            page_object_count: 0,
+            recognition_skipped: false,
+            skip_reason: None,
+        },
+    })
+}
+
 pub fn collect_persistable_patches_js() -> JsValue {
     serde_wasm_bindgen::to_value(&collect_persistable_patches()).unwrap_or(JsValue::NULL)
 }
