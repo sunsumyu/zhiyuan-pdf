@@ -144,6 +144,14 @@ function classifyPreflightError(
     };
   }
   if (errorType === 'invalidState') {
+    if (/UNENCODABLE_FONT_MISSING_TOUNICODE|missing.*tounicode|lacks.*tounicode/i.test(message)) {
+      return {
+        failureCode: 'UNENCODABLE_FONT_MISSING_TOUNICODE',
+        retryable: false,
+        message: '该区域字体缺少 ToUnicode 映射，暂不可安全自动改写，请手动编辑或替换字体',
+        nextAction: 'manual-edit-or-replace-font',
+      };
+    }
     const isTextMismatch = /originaltext|mismatch|原文不匹配/i.test(message);
     return isTextMismatch
       ? {

@@ -78,4 +78,21 @@ describe('Structured validatePatchPreflight diagnostics', () => {
         expect(res.retryable).toBe(true);
         expect(res.nextAction).toBe('retry-after-init');
     });
+
+    it('maps missing ToUnicode font errors to UNENCODABLE_FONT_MISSING_TOUNICODE (non-retryable)', () => {
+        mockValidatePatch.mockReturnValueOnce({
+            ok: false,
+            error: {
+                type: 'invalidState',
+                message: 'UNENCODABLE_FONT_MISSING_TOUNICODE: font lacks ToUnicode CMap',
+            },
+            render: false,
+        });
+
+        const res = validatePatchPreflight({ patchKey: '0:r1' });
+        expect(res.ok).toBe(false);
+        expect(res.failureCode).toBe('UNENCODABLE_FONT_MISSING_TOUNICODE');
+        expect(res.retryable).toBe(false);
+        expect(res.nextAction).toBe('manual-edit-or-replace-font');
+    });
 });
