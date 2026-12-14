@@ -9,6 +9,7 @@ import type {
   PdfPersistableRegionPatch,
   ResumeAiPlanResult,
   ResumeAiScope,
+  ResumeAiStyleSuggestion,
   ResumeAiSuggestion,
   ResumeChatTurn,
   ResumeRegionKind,
@@ -55,8 +56,40 @@ interface RawAiEditItem {
   regionId?: string;
   originalText?: string;
   suggestedText?: string;
+  style?: Record<string, unknown>;
   summary?: string;
   confidence?: number;
+}
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function sanitizeStyleSuggestion(
+  raw: unknown,
+  warnings: string[],
+): ResumeAiStyleSuggestion | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return undefined;
+  }
+  const src = raw as Record<string, unknown>;
+  const out: ResumeAiStyleSuggestion = {};
+  if (typeof src.bold === 'boolean') out.bold = src.bold;
+  if (typeof src.italic === 'boolean') out.italic = src.italic;
+  if (typeof src.underline === 'boolean') out.underline = src.underline;
+  if (src.color !== undefined) {
+    if (typeof src.color === 'string' && HEX_COLOR_RE.test(src.color.trim())) {
+      out.color = src.color.trim();
+    } else {
+      warnings.push(`INVALID_STYLE_COLOR: 忽略非法颜色值 ${String(src.color)}`);
+    }
+  }
+  if (src.fontSize !== undefined) {
+    if (typeof src.fontSize === 'number' && Number.isFinite(src.fontSize) && src.fontSize >= 6 && src.fontSize <= 96) {
+      out.fontSize = src.fontSize;
+    } else {
+      warnings.push(`INVALID_STYLE_FONT_SIZE: 忽略越界字号 ${String(src.fontSize)}（有效范围 6–96）`);
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 interface RawAiPlanPayload {
@@ -66,6 +99,10 @@ interface RawAiPlanPayload {
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
+}
+
+function regionTextFallback(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }
 
 export function readActiveEditableRegions(): EditableRegionSummary[] {
@@ -185,10 +222,11 @@ function buildEditPlanningPrompt(
   return [
     '你是 PDF 文档编辑助手。请严格返回一个 JSON 对象，不要输出多余解释文字。',
     'JSON 格式：',
-    '{"reply":"给用户的中文说明","edits":[{"pageIndex":0,"regionId":"...","originalText":"...","suggestedText":"...","summary":"修改理由","confidence":0.9}]}',
+    '{"reply":"给用户的中文说明","edits":[{"pageIndex":0,"regionId":"...","originalText":"...","suggestedText":"...","style":{"bold":true,"color":"#1D4ED8","fontSize":14},"summary":"修改理由","confidence":0.9}]}',
     '约束：',
     '1. 只能修改下面列表中的 (pageIndex, regionId)；originalText 必须与对应文本完全一致。',
-    '2. 如果无需修改或无法安全修改，edits 返回空数组 []，并在 reply 中说明原因。',
+    '2. style 为可选字段，支持 bold / italic / underline（布尔）、color（#RRGGBB）、fontSize（6–96）；仅调整样式时 suggestedText 可省略。',
+    '3. 如果无需修改或无法安全修改，edits 返回空数组 []，并在 reply 中说明原因。',
     `范围：${scope}，当前页：第 ${currentPage + 1} 页。`,
     `可编辑段落 JSON：\n${JSON.stringify(regionPayload)}`,
     `用户需求：${userPrompt}`,
@@ -312,7 +350,12 @@ export async function planResumeAiEditsWith(
       : request.currentPage;
     const regionId = typeof edit.regionId === 'string' ? edit.regionId.trim() : '';
     const originalText = typeof edit.originalText === 'string' ? edit.originalText : '';
-    const suggestedText = typeof edit.suggestedText === 'string' ? edit.suggestedText : '';
+    const style = sanitizeStyleSuggestion(edit.style, warnings);
+    const suggestedText = typeof edit.suggestedText === 'string'
+      ? edit.suggestedText
+      : style
+        ? regionTextFallback(edit.originalText)
+        : '';
     const summary = typeof edit.summary === 'string' && edit.summary.trim().length > 0
       ? edit.summary.trim()
       : 'AI 文本优化建议';
@@ -333,7 +376,8 @@ export async function planResumeAiEditsWith(
       );
       continue;
     }
-    if (normalizeWhitespace(suggestedText) === normalizeWhitespace(region.text)) {
+    const effectiveSuggestedText = suggestedText || (style ? region.text : '');
+    if (!style && normalizeWhitespace(effectiveSuggestedText) === normalizeWhitespace(region.text)) {
       continue;
     }
 
@@ -344,7 +388,7 @@ export async function planResumeAiEditsWith(
         region.regionId,
         region.kind,
         region.text,
-        suggestedText,
+        effectiveSuggestedText,
       ) as PdfPersistableRegionPatch | null | undefined;
       if (!rawPatch) {
         warnings.push(`PATCH_BUILD_FAILED: 无法为区域 ${regionId} 构造补丁 (nextAction=refresh-page-content)`);
@@ -361,7 +405,7 @@ export async function planResumeAiEditsWith(
       // Off-page regions cannot be materialized against the active single-page
       // WASM cache; defer concrete patch construction until resume_ai_apply
       // navigates to region.pageIndex and calls documentEdits.editRegionText.
-      finalPatch = buildDeferredRegionPatch(region, suggestedText);
+      finalPatch = buildDeferredRegionPatch(region, effectiveSuggestedText);
     }
 
     suggestionSeq += 1;
@@ -373,7 +417,8 @@ export async function planResumeAiEditsWith(
       kind: region.kind,
       summary,
       originalText: region.text,
-      suggestedText,
+      suggestedText: effectiveSuggestedText,
+      ...(style ? { style } : {}),
       confidence,
       patch: finalPatch,
       state: 'pending',

@@ -55,6 +55,14 @@ export interface ResumeAiThreadView {
   notice?: string;
 }
 
+export interface ResumeAiStyleSuggestion {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  color?: string;
+  fontSize?: number;
+}
+
 export interface ResumeAiSuggestion {
   id: string;
   path: string;
@@ -64,6 +72,7 @@ export interface ResumeAiSuggestion {
   summary: string;
   originalText: string;
   suggestedText: string;
+  style?: ResumeAiStyleSuggestion;
   confidence: number;
   patch: PdfPersistableRegionPatch;
   state: 'pending' | 'applied' | 'failed';

@@ -1,5 +1,9 @@
 import { countDiffStats, createDiffPreview } from './resume_ai_diff_preview';
-import type { ResumeAiSuggestion, ResumeChatTurn } from './resume_ai_types';
+import type {
+  ResumeAiStyleSuggestion,
+  ResumeAiSuggestion,
+  ResumeChatTurn,
+} from './resume_ai_types';
 
 type ApplySuggestionSource = 'button-pointerdown' | 'button-click';
 
@@ -203,6 +207,12 @@ function createSuggestionCard(
   card.appendChild(nextText);
   card.appendChild(diffLabel);
   card.appendChild(diffPreview);
+  if (suggestion.style) {
+    const styleLine = document.createElement('div');
+    styleLine.className = 'pdf-ai-suggestion-style';
+    styleLine.textContent = formatStyleSummary(suggestion.style);
+    card.appendChild(styleLine);
+  }
   if (suggestion.errorMessage) {
     const errorText = document.createElement('div');
     errorText.className = 'pdf-ai-suggestion-error';
@@ -211,6 +221,19 @@ function createSuggestionCard(
   }
   card.appendChild(footer);
   return card;
+}
+
+function formatStyleSummary(style: ResumeAiStyleSuggestion): string {
+  const parts: string[] = [];
+  if (style.bold === true) parts.push('加粗');
+  if (style.bold === false) parts.push('取消加粗');
+  if (style.italic === true) parts.push('斜体');
+  if (style.italic === false) parts.push('取消斜体');
+  if (style.underline === true) parts.push('下划线');
+  if (style.underline === false) parts.push('取消下划线');
+  if (typeof style.fontSize === 'number') parts.push(`字号 ${style.fontSize}`);
+  if (style.color) parts.push(`颜色 ${style.color}`);
+  return parts.length > 0 ? `样式建议：${parts.join(' · ')}` : '';
 }
 
 function countSuggestionStates(suggestions: ResumeAiSuggestion[]): {
