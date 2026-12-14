@@ -99,6 +99,17 @@ pub fn detect_active_page_tables() -> pdf_viewer_core::render::table_detection::
     })
 }
 
+/// Validate and compute a geometric `TableReflowPlan` for the active page's tables.
+pub fn plan_active_page_table_op(
+    req: pdf_viewer_core::render::table_ops::TableOpRequest,
+) -> Result<
+    pdf_viewer_core::render::table_ops::TableReflowPlan,
+    pdf_viewer_core::render::table_ops::TableOpValidationError,
+> {
+    let detected = detect_active_page_tables();
+    pdf_viewer_core::render::table_ops::plan_table_op(&detected.tables, &req)
+}
+
 pub fn collect_persistable_patches_js() -> JsValue {
     serde_wasm_bindgen::to_value(&collect_persistable_patches()).unwrap_or(JsValue::NULL)
 }

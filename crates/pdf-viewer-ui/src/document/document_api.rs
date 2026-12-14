@@ -168,6 +168,33 @@ impl DocumentSession {
         to_value(&result).unwrap_or(JsValue::NULL)
     }
 
+    /// Validate a `TableOpRequest` and return `{ ok: true, plan }` or `{ ok: false, error }`.
+    #[wasm_bindgen(js_name = "planTableOp")]
+    pub fn plan_table_op_js(&self, request_js: JsValue) -> JsValue {
+        let req: pdf_viewer_core::render::table_ops::TableOpRequest =
+            match from_value(request_js) {
+                Ok(r) => r,
+                Err(err) => {
+                    let payload = serde_json::json!({
+                        "ok": false,
+                        "error": {
+                            "failureCode": "INVALID_TABLE_OP_REQUEST",
+                            "retryable": false,
+                            "message": format!("invalid TableOpRequest: {err}"),
+                            "nextAction": "check-table-op-schema"
+                        }
+                    });
+                    return to_value(&payload).unwrap_or(JsValue::NULL);
+                }
+            };
+        match crate::document::patch_persistence::plan_active_page_table_op(req) {
+            Ok(plan) => to_value(&serde_json::json!({ "ok": true, "plan": plan }))
+                .unwrap_or(JsValue::NULL),
+            Err(error) => to_value(&serde_json::json!({ "ok": false, "error": error }))
+                .unwrap_or(JsValue::NULL),
+        }
+    }
+
     /// Apply region text replacements.
     #[wasm_bindgen(js_name = "applyRegionReplacements")]
     pub fn apply_region_replacements(
