@@ -168,7 +168,13 @@ export async function applyResumeAiEdits(
   failed: Array<{ id: string; failureCode: string; message: string; nextAction: string }>;
 }> {
   const docSession = getDocumentSession();
-  const failed: Array<{ id: string; failureCode: string; message: string; nextAction: string }> = [];
+  const failed: Array<{
+    id: string;
+    failureCode: string;
+    retryable: boolean;
+    message: string;
+    nextAction: string;
+  }> = [];
   let appliedCount = 0;
 
   for (const suggestion of request.suggestions) {
@@ -176,6 +182,7 @@ export async function applyResumeAiEdits(
       failed.push({
         id: suggestion.id,
         failureCode: 'DEFERRED_PATCH_NOT_MATERIALIZED',
+        retryable: false,
         message: `第 ${suggestion.pageIndex + 1} 页建议尚未物化为实体补丁，请通过编辑应用流程跳页构造`,
         nextAction: 'navigate-and-materialize-via-editRegionText',
       });
@@ -186,6 +193,7 @@ export async function applyResumeAiEdits(
       failed.push({
         id: suggestion.id,
         failureCode: preflight.failureCode || 'PREFLIGHT_REJECTED',
+        retryable: preflight.retryable ?? false,
         message: preflight.message || '补丁预检未通过',
         nextAction: preflight.nextAction || 'refresh-page-content',
       });
@@ -198,6 +206,7 @@ export async function applyResumeAiEdits(
       failed.push({
         id: suggestion.id,
         failureCode: 'APPLY_PATCH_FAILED',
+        retryable: true,
         message: error instanceof Error ? error.message : String(error),
         nextAction: 'retry-after-refresh',
       });

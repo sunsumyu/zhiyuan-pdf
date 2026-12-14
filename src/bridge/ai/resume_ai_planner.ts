@@ -26,6 +26,7 @@ export interface EditableRegionSummary {
 export interface PreflightValidationResult {
   ok: boolean;
   failureCode?: string;
+  retryable?: boolean;
   message?: string;
   nextAction?: string;
 }
@@ -91,6 +92,52 @@ export function readActiveEditableRegions(): EditableRegionSummary[] {
   }
 }
 
+function classifyPreflightError(
+  error?: { type?: string; message?: string } | null,
+): Omit<PreflightValidationResult, 'ok'> {
+  const errorType = error?.type;
+  const message = error?.message || errorType || 'validatePatch 预检失败';
+
+  if (errorType === 'notFound') {
+    return {
+      failureCode: 'TARGET_NOT_FOUND',
+      retryable: false,
+      message,
+      nextAction: 'refresh-page-content',
+    };
+  }
+  if (errorType === 'invalidState') {
+    const isTextMismatch = /originaltext|mismatch|原文不匹配/i.test(message);
+    return isTextMismatch
+      ? {
+          failureCode: 'ORIGINAL_TEXT_MISMATCH',
+          retryable: false,
+          message,
+          nextAction: 'refresh-page-content',
+        }
+      : {
+          failureCode: 'EDIT_DENIED',
+          retryable: false,
+          message,
+          nextAction: 'check-edit-state',
+        };
+  }
+  if (errorType === 'ioError') {
+    return {
+      failureCode: 'IO_ERROR',
+      retryable: true,
+      message,
+      nextAction: 'retry',
+    };
+  }
+  return {
+    failureCode: 'PREFLIGHT_REJECTED',
+    retryable: false,
+    message,
+    nextAction: 'refresh-page-content',
+  };
+}
+
 export function validatePatchPreflight(patch: unknown): PreflightValidationResult {
   try {
     const api = getWasmApi() as { EditorSession?: new () => { validatePatch?: (p: unknown) => unknown } } | null;
@@ -110,14 +157,13 @@ export function validatePatchPreflight(patch: unknown): PreflightValidationResul
     }
     return {
       ok: false,
-      failureCode: 'PREFLIGHT_REJECTED',
-      message: resp.error?.message || resp.error?.type || 'validatePatch 预检失败',
-      nextAction: 'refresh-page-content',
+      ...classifyPreflightError(resp.error),
     };
   } catch (error) {
     return {
       ok: false,
       failureCode: 'PREFLIGHT_ERROR',
+      retryable: true,
       message: error instanceof Error ? error.message : String(error),
       nextAction: 'retry-after-init',
     };
