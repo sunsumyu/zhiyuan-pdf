@@ -94,7 +94,23 @@ pub struct PdfModifications {
     #[serde(default)]
     pub text_reflows: Vec<TextReflowPatch>,
     #[serde(default)]
+    pub table_reflows: Vec<TableReflowPatch>,
+    #[serde(default)]
     pub text_patches: Vec<TextPatch>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TableReflowPatch {
+    pub page_index: u16,
+    pub table_id: String,
+    pub op: String,
+    pub at_index: usize,
+    pub count: usize,
+    pub delta_y: f32,
+    pub delta_x: f32,
+    #[serde(default)]
+    pub added_lines: Vec<[f32; 4]>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

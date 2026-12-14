@@ -1396,3 +1396,45 @@ q 10 10 50 50 re W* n 0 0 100 100 re f Q\n\
         "second path after Q must have restored empty clip stack"
     );
 }
+
+#[test]
+fn table_reflow_patch_emits_grid_lines_and_roundtrips_through_content_parser() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::{RenderObject, TableReflowPatch};
+    use pdf_viewer_standalone::infrastructure::pdf::pdf_write::emit_table_reflow_lines;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    let patch = TableReflowPatch {
+        page_index: 0,
+        table_id: "table_p0_0".into(),
+        op: "insertRow".into(),
+        at_index: 1,
+        count: 1,
+        delta_y: 24.0,
+        delta_x: 0.0,
+        added_lines: vec![[50.0, 680.0, 250.0, 680.0]],
+    };
+    let mut ops = Vec::new();
+    emit_table_reflow_lines(&mut ops, &patch.added_lines);
+    let content_bytes = lopdf::content::Content { operations: ops }
+        .encode()
+        .expect("encode table reflow ops");
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        content_bytes,
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (_, objects) = parse_page_content_for_test(&doc, 1);
+    let paths: Vec<_> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 1, "expected 1 emitted table grid line");
+    assert!(paths[0].stroke);
+}

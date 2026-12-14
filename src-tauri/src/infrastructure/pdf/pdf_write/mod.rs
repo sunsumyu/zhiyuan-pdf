@@ -17,6 +17,34 @@ pub(crate) use reflow::{
     ReflowCluster,
 };
 
+/// Emit table grid line segments (`[x0, y0, x1, y1]` in PDF Y-Up space)
+/// as native stroked PDF vector paths.
+pub fn emit_table_reflow_lines(ops: &mut Vec<lopdf::content::Operation>, lines: &[[f32; 4]]) {
+    use lopdf::{content::Operation, Object};
+
+    if lines.is_empty() {
+        return;
+    }
+    ops.push(Operation::new("q", vec![]));
+    ops.push(Operation::new(
+        "RG",
+        vec![Object::Real(0.0), Object::Real(0.0), Object::Real(0.0)],
+    ));
+    ops.push(Operation::new("w", vec![Object::Real(0.5)]));
+    for &[x0, y0, x1, y1] in lines {
+        ops.push(Operation::new(
+            "m",
+            vec![Object::Real(x0), Object::Real(y0)],
+        ));
+        ops.push(Operation::new(
+            "l",
+            vec![Object::Real(x1), Object::Real(y1)],
+        ));
+    }
+    ops.push(Operation::new("S", vec![]));
+    ops.push(Operation::new("Q", vec![]));
+}
+
 use crate::infrastructure::pdf::font::ResourceCache;
 use crate::infrastructure::pdf::models::*;
 use crate::infrastructure::pdf::pdf_read::read_resources;
