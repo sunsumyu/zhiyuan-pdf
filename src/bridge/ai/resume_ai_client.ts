@@ -28,6 +28,8 @@ import { getWasmApi } from '../shared/wasm_loader';
 export interface PlanResumeAiRequest {
   apiKey: string;
   currentPage: number;
+  pageCount?: number;
+  loadPageRegions?: (pageIndex: number) => Promise<EditableRegionSummary[]>;
   history: ResumeChatTurn[];
   path: string;
   prompt: string;
@@ -51,6 +53,8 @@ export interface SubmitResumeAiPromptRequest {
   path: string;
   prompt: string;
   currentPage: number;
+  pageCount?: number;
+  loadPageRegions?: (pageIndex: number) => Promise<EditableRegionSummary[]>;
   scope: ResumeAiScope;
 }
 
@@ -162,7 +166,10 @@ export interface EditableRegionSummary {
   text: string;
 }
 
+const MAX_WHOLE_DOC_PAGES = 20;
+
 interface RawAiEditItem {
+  pageIndex?: number;
   regionId?: string;
   originalText?: string;
   suggestedText?: string;
@@ -187,7 +194,7 @@ function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
 
-function readActiveEditableRegions(): EditableRegionSummary[] {
+export function readActiveEditableRegions(): EditableRegionSummary[] {
   const session = getDocumentSession() as
     | (ReturnType<typeof getDocumentSession> & { readEditableRegions?: () => unknown })
     | null;
@@ -254,6 +261,7 @@ function buildEditPlanningPrompt(
   regions: EditableRegionSummary[],
 ): string {
   const regionPayload = regions.map((r) => ({
+    pageIndex: r.pageIndex,
     regionId: r.regionId,
     kind: r.kind,
     originalText: r.text,
@@ -261,14 +269,34 @@ function buildEditPlanningPrompt(
   return [
     '你是 PDF 文档编辑助手。请严格返回一个 JSON 对象，不要输出多余解释文字。',
     'JSON 格式：',
-    '{"reply":"给用户的中文说明","edits":[{"regionId":"...","originalText":"...","suggestedText":"...","summary":"修改理由","confidence":0.9}]}',
+    '{"reply":"给用户的中文说明","edits":[{"pageIndex":0,"regionId":"...","originalText":"...","suggestedText":"...","summary":"修改理由","confidence":0.9}]}',
     '约束：',
-    '1. 只能修改下面列表中的 regionId；originalText 必须与对应文本完全一致。',
+    '1. 只能修改下面列表中的 (pageIndex, regionId)；originalText 必须与对应文本完全一致。',
     '2. 如果无需修改或无法安全修改，edits 返回空数组 []，并在 reply 中说明原因。',
     `范围：${scope}，当前页：第 ${currentPage + 1} 页。`,
     `可编辑段落 JSON：\n${JSON.stringify(regionPayload)}`,
     `用户需求：${userPrompt}`,
   ].join('\n\n');
+}
+
+function scopedRegionKey(pageIndex: number, regionId: string): string {
+  return `${pageIndex}:${regionId}`;
+}
+
+function buildDeferredRegionPatch(
+  region: EditableRegionSummary,
+  newText: string,
+): PdfPersistableRegionPatch {
+  return {
+    patchKey: scopedRegionKey(region.pageIndex, region.regionId),
+    pageIndex: region.pageIndex,
+    regionId: region.regionId,
+    originalText: region.text,
+    newText,
+    source: region.kind,
+    snapshot: {},
+    targetIndices: [],
+  };
 }
 
 function extractJsonObject(rawText: string): RawAiPlanPayload | null {
@@ -305,13 +333,41 @@ let suggestionSeq = 0;
 export async function planResumeAiEdits(
   request: PlanResumeAiRequest,
 ): Promise<ResumeAiPlanResult> {
-  const regions = readActiveEditableRegions();
+  const warnings: string[] = [];
+  let regions: EditableRegionSummary[] = [];
+
+  if (
+    request.scope === 'whole-document'
+    && typeof request.pageCount === 'number'
+    && request.pageCount > 1
+    && typeof request.loadPageRegions === 'function'
+  ) {
+    const pagesToScan = Math.min(request.pageCount, MAX_WHOLE_DOC_PAGES);
+    if (request.pageCount > MAX_WHOLE_DOC_PAGES) {
+      warnings.push(
+        `WHOLE_DOC_PAGE_CAP: 文档共 ${request.pageCount} 页，整份规划已截断至前 ${MAX_WHOLE_DOC_PAGES} 页`,
+      );
+    }
+    for (let pageIndex = 0; pageIndex < pagesToScan; pageIndex += 1) {
+      const pageRegions = await request.loadPageRegions(pageIndex);
+      if (Array.isArray(pageRegions) && pageRegions.length > 0) {
+        regions.push(
+          ...pageRegions
+            .filter((r) => r.regionId.length > 0 && r.text.trim().length > 0)
+            .map((r) => ({ ...r, pageIndex: typeof r.pageIndex === 'number' ? r.pageIndex : pageIndex })),
+        );
+      }
+    }
+  } else {
+    regions = readActiveEditableRegions();
+  }
+
   if (regions.length === 0) {
     const reply = await callGemini(request.apiKey, toGeminiContents(request.history, request.prompt));
     return {
       reply,
       suggestions: [],
-      warnings: ['NO_EDITABLE_REGIONS: 当前页未加载可编辑段落，已退回纯对话模式'],
+      warnings: [...warnings, 'NO_EDITABLE_REGIONS: 未加载到可编辑段落，已退回纯对话模式'],
     };
   }
 
@@ -327,16 +383,18 @@ export async function planResumeAiEdits(
     return {
       reply: rawReply,
       suggestions: [],
-      warnings: ['INVALID_PLAN_JSON: 模型未返回结构化修改 JSON，已按纯回复展示'],
+      warnings: [...warnings, 'INVALID_PLAN_JSON: 模型未返回结构化修改 JSON，已按纯回复展示'],
     };
   }
 
   const docSession = getDocumentSession();
-  const regionMap = new Map(regions.map((r) => [r.regionId, r]));
+  const regionMap = new Map(regions.map((r) => [scopedRegionKey(r.pageIndex, r.regionId), r]));
   const suggestions: ResumeAiSuggestion[] = [];
-  const warnings: string[] = [];
 
   for (const edit of Array.isArray(parsed.edits) ? parsed.edits : []) {
+    const editPageIndex = typeof edit.pageIndex === 'number' && Number.isInteger(edit.pageIndex) && edit.pageIndex >= 0
+      ? edit.pageIndex
+      : request.currentPage;
     const regionId = typeof edit.regionId === 'string' ? edit.regionId.trim() : '';
     const originalText = typeof edit.originalText === 'string' ? edit.originalText : '';
     const suggestedText = typeof edit.suggestedText === 'string'
@@ -351,35 +409,48 @@ export async function planResumeAiEdits(
       ? Math.max(0, Math.min(1, edit.confidence))
       : 0.8;
 
-    const region = regionMap.get(regionId);
+    const region = regionMap.get(scopedRegionKey(editPageIndex, regionId));
     if (!region) {
-      warnings.push(`REGION_NOT_FOUND: 未在当前页找到区域 ${regionId || '(empty)'} (nextAction=refresh-page-content)`);
+      warnings.push(
+        `REGION_NOT_FOUND: 未在第 ${editPageIndex + 1} 页找到区域 ${regionId || '(empty)'} (nextAction=refresh-page-content)`,
+      );
       continue;
     }
     if (normalizeWhitespace(originalText) !== normalizeWhitespace(region.text)) {
-      warnings.push(`ORIGINAL_TEXT_MISMATCH: 区域 ${regionId} 原文不匹配 (nextAction=refresh-page-content)`);
+      warnings.push(
+        `ORIGINAL_TEXT_MISMATCH: 第 ${region.pageIndex + 1} 页区域 ${regionId} 原文不匹配 (nextAction=refresh-page-content)`,
+      );
       continue;
     }
     if (normalizeWhitespace(suggestedText) === normalizeWhitespace(region.text)) {
       continue;
     }
 
-    const rawPatch = docSession?.buildRegionPatch?.(
-      region.pageIndex,
-      region.regionId,
-      region.kind,
-      region.text,
-      suggestedText,
-    ) as PdfPersistableRegionPatch | null | undefined;
-    if (!rawPatch) {
-      warnings.push(`PATCH_BUILD_FAILED: 无法为区域 ${regionId} 构造补丁 (nextAction=refresh-page-content)`);
-      continue;
-    }
+    let finalPatch: PdfPersistableRegionPatch;
+    if (region.pageIndex === request.currentPage) {
+      const rawPatch = docSession?.buildRegionPatch?.(
+        region.pageIndex,
+        region.regionId,
+        region.kind,
+        region.text,
+        suggestedText,
+      ) as PdfPersistableRegionPatch | null | undefined;
+      if (!rawPatch) {
+        warnings.push(`PATCH_BUILD_FAILED: 无法为区域 ${regionId} 构造补丁 (nextAction=refresh-page-content)`);
+        continue;
+      }
 
-    const preflight = validatePatchPreflight(rawPatch);
-    if (!preflight.ok) {
-      warnings.push(`${preflight.failureCode || 'PREFLIGHT_REJECTED'}: ${preflight.message || '预检未通过'} (nextAction=${preflight.nextAction || 'refresh-page-content'})`);
-      continue;
+      const preflight = validatePatchPreflight(rawPatch);
+      if (!preflight.ok) {
+        warnings.push(`${preflight.failureCode || 'PREFLIGHT_REJECTED'}: ${preflight.message || '预检未通过'} (nextAction=${preflight.nextAction || 'refresh-page-content'})`);
+        continue;
+      }
+      finalPatch = rawPatch;
+    } else {
+      // Off-page regions cannot be materialized against the active single-page
+      // WASM cache; defer concrete patch construction until resume_ai_apply
+      // navigates to region.pageIndex and calls documentEdits.editRegionText.
+      finalPatch = buildDeferredRegionPatch(region, suggestedText);
     }
 
     suggestionSeq += 1;
@@ -393,7 +464,7 @@ export async function planResumeAiEdits(
       originalText: region.text,
       suggestedText,
       confidence,
-      patch: rawPatch,
+      patch: finalPatch,
       state: 'pending',
     });
   }
@@ -478,6 +549,8 @@ export async function submitResumeAiPrompt(
     const plan = await planResumeAiEdits({
       apiKey: request.apiKey,
       currentPage: request.currentPage,
+      pageCount: request.pageCount,
+      loadPageRegions: request.loadPageRegions,
       history: state.turns.slice(0, -1),
       path: request.path,
       prompt: request.prompt,

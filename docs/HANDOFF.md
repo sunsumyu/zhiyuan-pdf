@@ -4,6 +4,19 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-14（十四）— AI 整份文档多页规划（Phase 5：`whole-document` scope）
+
+- **目标**：补齐 `whole-document` 模式下跨页段落采集、统一规划与安全应用链路，同时避免跨页同 `regionId` 碰撞（与 P0-1 `scoped_region_key` 对齐）。
+- **修复**：
+  - `src/bridge/ai/resume_ai_client.ts`：
+    - `PlanResumeAiRequest` / `SubmitResumeAiPromptRequest` 新增可选 `pageCount` 与 `loadPageRegions`；导出 `readActiveEditableRegions()` 供控制器复用。
+    - `whole-document` 且 `pageCount > 1` 时逐页收集可编辑段落（上限 `MAX_WHOLE_DOC_PAGES = 20`，超限发出 `WHOLE_DOC_PAGE_CAP` 警告），用单次统一提示词请求 Gemini 跨页一致润色。
+    - `regionMap` 改用 `${pageIndex}:${regionId}` 复合键；当前活跃页继续执行 `buildRegionPatch` + `validatePatch` 预检，非活跃页生成带复合 `patchKey` 的延迟补丁（由 `resume_ai_apply.ts` 跳页后通过 `documentEdits.editRegionText` 基于实时 `PageState` 构造）。
+  - `src/bridge/ai/resume_ai_controller.ts`：`whole-document` 且多页时传入 `loadPageRegions` 回调，并在 `finally` 中自动恢复用户原浏览页码。
+- **红灯契约**（`src/__tests__/resume_ai_whole_document.test.ts`，前红 2/3 → 后绿 3/3）：
+  覆盖跨页同 `regionId` 消歧、非活跃页原文不匹配拦截与 20 页上限 `WHOLE_DOC_PAGE_CAP` 警告。
+- **门禁全绿**：vitest **76 文件 356 例** / `tsc && vite build` 通过（纯 TS 改动，未动 Rust）。
+
 ## 会话 2026-12-14（十三）— PDF 真实裁剪路径 `W`/`W*` 与 `q`/`Q` 裁剪栈（Phase 4）
 
 - **根因**（详见 `docs/bug-postmortems/2026-12-14-pdf-clipping-paths-w-stack.md`）：

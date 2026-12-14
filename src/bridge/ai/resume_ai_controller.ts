@@ -13,6 +13,7 @@ import {
 import {
   clearResumeAiSuggestions,
   markResumeAiSuggestionFailed,
+  readActiveEditableRegions,
   submitResumeAiPrompt,
   syncResumeAiSession,
 } from './resume_ai_client';
@@ -460,13 +461,36 @@ class PdfResumeAiController implements ResumeAiController {
     this.setBusy(true, `正在分析 ${formatScopeLabel(this.scope)} 简历内容...`);
 
     try {
-      const view = await submitResumeAiPrompt({
-        apiKey,
-        currentPage: session.currentPage,
-        path: session.path,
-        prompt,
-        scope: this.scope,
-      });
+      const originPage = session.currentPage;
+      let switchedPage = false;
+      const loadPageRegions = this.scope === 'whole-document' && session.pageCount > 1
+        ? async (pageIndex: number) => {
+            if (pageIndex !== this.deps.getViewerSession().currentPage) {
+              switchedPage = true;
+              this.deps.setCurrentPage(pageIndex);
+              await this.deps.renderCurrentPage('default');
+            }
+            return readActiveEditableRegions();
+          }
+        : undefined;
+
+      let view: ResumeAiThreadView;
+      try {
+        view = await submitResumeAiPrompt({
+          apiKey,
+          currentPage: originPage,
+          pageCount: session.pageCount,
+          loadPageRegions,
+          path: session.path,
+          prompt,
+          scope: this.scope,
+        });
+      } finally {
+        if (switchedPage && this.deps.getViewerSession().currentPage !== originPage) {
+          this.deps.setCurrentPage(originPage);
+          await this.deps.renderCurrentPage('default');
+        }
+      }
       this.applyThreadView(view);
       this.setStatus(
         view.notice || (view.suggestions.length > 0
