@@ -4,6 +4,32 @@
 > 存于 git 历史（b6a4920 / 8f119fc 之前的版本）；细节以 docs/adr/ 与
 > docs/bug-postmortems/ 为准。仓库宪法见根目录 **AGENTS.md**。
 
+## 会话 2026-12-15（十七）— 4-Batch Matt 标准代码审查 P0 修复与坏味道收口
+
+- **分支与提交**：`refactor/debt-cleanup`（已推送至 `origin/refactor/debt-cleanup`，含 `c494594`..`31c4474` 共 7 个提交；相对 `main` 领先待合并）。
+- **核心修复与重构（10 / 10 闭环）**：
+  - **P0 Batch A**（`c494594`）：
+    - `crates/pdf-viewer-core/src/render/table_ops.rs`：`DeleteRow`/`DeleteColumn` 补齐 `at_index + count` 越界校验，按实际被删行高/列宽求和计算 `delta_y`/`delta_x`（红灯契约 2 例先红后绿）。
+    - `src-tauri/src/infrastructure/pdf/pdf_read/content_parser.rs`：空路径绘制消费 `pending_clip`、`h` 闭合重置 `current_point` 至 `subpath_start`、`d` 虚线数组拒绝负值/非有限数（集成红灯契约 3 例先红后绿）。
+    - `crates/pdf-viewer-ui/src/editor/orchestrator/replace_pipeline.rs` & `search_facade.rs`：`RegionTextReplaceRequest` 透传 `case_sensitive`。
+  - **热路径洁净**（`ef89cd8`）：移除 `crates/pdf-viewer-ui/src/render/canvas_overlay.rs` 无条件 `dbg_event` 分配与 `src/__tests__/canvas_overlay_no_white_occlusion.test.ts` 脆弱字符串断言。
+  - **静默接口与吞错修复**：
+    - `222e682`：`crates/pdf-viewer-core/src/edit/bridge.rs::validate_import_patches_against_plan` 在 `plan` 为 `None` 且补丁非空时返回 `EditorError::NotFound`（红灯契约先红后绿）。
+    - `0e5ec5b`：`src-tauri/src/infrastructure/pdf/font/embed.rs::type0_font_object` 移除 `.unwrap_or_else` 静默回退，改为 `?` 透传子集化错误。
+  - **去重与长函数拆分**：
+    - `28fc3cc`：`src-tauri/src/infrastructure/pdf/text_state.rs::TextState::apply_show_pre_op` 统一 `content_parser.rs` 与 `reflow.rs` 的 `'`/`"` 步进。
+    - `2bc3847`：`crates/pdf-viewer-core/src/persistence/patch_store.rs::GlobalPatchState::clear_patch_maps` 收口 3 处重复清理。
+    - `0eb77ec`：抽取 `font::resolve_run_font_size` 与 `region_materializer::format_invalid_structure_reason`。
+    - `be19abe`：`crates/pdf-viewer-ui/src/editor/editor_api/session.rs` 抽取 `parse_and_validate_import_patches`。
+    - `31c4474`：`src-tauri/src/infrastructure/pdf/pdf_write/reflow.rs` 从 `patch_atomic_reflow_recursive` 拆出 `append_cluster_deferred_lines`。
+- **门禁全绿**：
+  - `cargo test -p pdf-viewer-core`：**308 passed**
+  - `cargo test -p pdf-viewer-standalone`：**152 unit + 34 integration passed**
+  - `cargo clippy`（native + `wasm32-unknown-unknown` `--all-targets -- -D warnings`）：**0 warnings**
+  - `npm run wasm:pdf-viewer-ui` + `npx wasm-pack test --node crates/pdf-viewer-ui`：**38 passed**
+  - `npx vitest run src/__tests__/`：**83 files / 372 tests passed**
+  - `tsc --noEmit && vite build`、`npm run e2e:build`、`editor_bugs.spec.ts`（**7/7**）、`npm run e2e:real`（**S1/S2**）、`zoom_*.spec.ts`（**12/12**）全部通过。
+
 ## 会话 2026-12-15（十六）— Phase D 表格只读识别与 5000 对象熔断（Ticket 04）
 
 - **归属**：对齐 Matt 审查后的 v2 计划与 `AGENTS.md` §二。
