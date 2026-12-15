@@ -315,8 +315,14 @@ pub fn validate_import_patches_against_plan(
     patches: &[PersistableRegionPatch],
     plan: Option<&GlyphPaintPlan>,
 ) -> Result<(), crate::edit::editor_types::EditorError> {
-    let Some(plan) = plan else {
+    if patches.is_empty() {
         return Ok(());
+    }
+    let Some(plan) = plan else {
+        return Err(crate::edit::editor_types::EditorError::NotFound {
+            entity: "page_plan".to_string(),
+            id: format!("page-{}", patches[0].page_index),
+        });
     };
     let normalize = |text: &str| -> String {
         text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -478,5 +484,20 @@ mod tests {
             validate_import_patches_against_plan(&[mismatch_patch], Some(&plan)),
             Err(crate::edit::editor_types::EditorError::InvalidState { .. })
         ));
+    }
+
+    #[test]
+    fn validate_import_patches_rejects_missing_plan_for_non_empty_patches() {
+        let patch = PersistableRegionPatch {
+            region_id: "p-1".to_string(),
+            page_index: 0,
+            original_text: "Original Text".to_string(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            validate_import_patches_against_plan(&[patch], None),
+            Err(crate::edit::editor_types::EditorError::NotFound { .. })
+        ));
+        assert!(validate_import_patches_against_plan(&[], None).is_ok());
     }
 }
