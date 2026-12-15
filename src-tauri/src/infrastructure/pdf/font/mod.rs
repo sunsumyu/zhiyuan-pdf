@@ -11,6 +11,7 @@ pub mod ttc;
 
 // Re-export key types for backward compatibility
 pub use layout::break_text_into_lines;
+pub(crate) use layout::resolve_run_font_size;
 pub use parse::{
     parse_font_from_dict, read_cmap, resolve_glyph_geom, CMap, ParsedFont, ParsedImage,
     ResourceCache,

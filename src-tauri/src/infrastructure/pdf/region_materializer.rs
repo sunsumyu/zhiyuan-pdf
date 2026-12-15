@@ -335,19 +335,23 @@ fn materialize_snapshot_lines_to_text_reflows(
             .collect(),
     )
 }
+fn format_invalid_structure_reason(patch: &PersistableRegionPatch) -> String {
+    format!(
+        "invalid-structure(targets={}, snapshotText={}, snapshotLines={}, snapshotStyleRuns={}, newText={}, origText={})",
+        patch.target_indices.len(),
+        has_non_empty_snapshot_text(patch),
+        snapshot_lines_len(&patch.snapshot),
+        snapshot_style_runs_len(&patch.snapshot),
+        !patch.new_text.trim().is_empty(),
+        !patch.original_text.trim().is_empty()
+    )
+}
+
 fn materialize_paragraph_patch_to_text_reflow(
     patch: &PersistableRegionPatch,
 ) -> (Vec<TextReflowPatch>, RegionMaterializationDecision) {
     if !is_valid_paragraph_patch(patch) {
-        let reason = format!(
-            "invalid-structure(targets={}, snapshotText={}, snapshotLines={}, snapshotStyleRuns={}, newText={}, origText={})",
-            patch.target_indices.len(),
-            has_non_empty_snapshot_text(patch),
-            snapshot_lines_len(&patch.snapshot),
-            snapshot_style_runs_len(&patch.snapshot),
-            !patch.new_text.trim().is_empty(),
-            !patch.original_text.trim().is_empty()
-        );
+        let reason = format_invalid_structure_reason(patch);
         crate::log_step!(
             "[PDF][materialize][paragraph][skip] region_id={} reason={}",
             patch.region_id,
@@ -416,15 +420,7 @@ fn materialize_list_item_patch_to_text_reflow(
     patch: &PersistableRegionPatch,
 ) -> (Vec<TextReflowPatch>, RegionMaterializationDecision) {
     if !is_valid_paragraph_patch(patch) {
-        let reason = format!(
-            "invalid-structure(targets={}, snapshotText={}, snapshotLines={}, snapshotStyleRuns={}, newText={}, origText={})",
-            patch.target_indices.len(),
-            has_non_empty_snapshot_text(patch),
-            snapshot_lines_len(&patch.snapshot),
-            snapshot_style_runs_len(&patch.snapshot),
-            !patch.new_text.trim().is_empty(),
-            !patch.original_text.trim().is_empty()
-        );
+        let reason = format_invalid_structure_reason(patch);
         crate::log_step!(
             "[PDF][materialize][list-item][skip] region_id={} reason={}",
             patch.region_id,

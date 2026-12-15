@@ -6,8 +6,8 @@
 //! text-state tracker (`PdfTextState`).
 
 use crate::infrastructure::pdf::font::{
-    break_text_into_lines, parse_font_from_dict, resolve_glyph_geom, resolve_text_write_font,
-    ParsedFont, ResourceCache,
+    break_text_into_lines, parse_font_from_dict, resolve_glyph_geom, resolve_run_font_size,
+    resolve_text_write_font, ParsedFont, ResourceCache,
 };
 use crate::infrastructure::pdf::models::*;
 use crate::infrastructure::pdf::pdf_read::{operands_to_f32, read_resources, FlatResources};
@@ -514,11 +514,8 @@ pub(crate) fn patch_atomic_reflow_recursive(
                                 if run.text.is_empty() {
                                     continue;
                                 }
-                                let run_font_size = if run.style.font_size > 0.0 {
-                                    run.style.font_size
-                                } else {
-                                    state.text.font_size
-                                };
+                                let run_font_size =
+                                    resolve_run_font_size(run, state.text.font_size);
                                 let run_width = active_font.resolve_text_width(
                                     &run.text,
                                     run_font_size,

@@ -1,5 +1,13 @@
 use super::parse::ParsedFont;
 
+pub(crate) fn resolve_run_font_size(run: &pdf_viewer_core::models::LayoutRun, fallback: f32) -> f32 {
+    if run.style.font_size > 0.0 {
+        run.style.font_size
+    } else {
+        fallback
+    }
+}
+
 pub fn break_text_into_lines(
     text: &str,
     runs: Option<&Vec<pdf_viewer_core::models::LayoutRun>>,
@@ -44,11 +52,7 @@ pub fn break_text_into_lines(
     };
 
     layout_paragraph(&paragraph, max_width, |run_text, run| {
-        let run_font_size = if run.style.font_size > 0.0 {
-            run.style.font_size
-        } else {
-            font_size
-        };
+        let run_font_size = resolve_run_font_size(run, font_size);
         font.resolve_text_width(run_text, run_font_size, char_spacing, scale_x)
     })
 }
