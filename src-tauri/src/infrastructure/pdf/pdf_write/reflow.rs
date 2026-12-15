@@ -417,6 +417,114 @@ pub(crate) fn patch_content_recursive(
     Ok(modified)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn append_cluster_deferred_lines(
+    doc: &mut Document,
+    page_id: lopdf::ObjectId,
+    cluster: &ReflowCluster,
+    target_idx: usize,
+    state: &PdfTextState,
+    current_font: Option<&Arc<ParsedFont>>,
+    deferred_lines: &mut Vec<PersistedTextLinePlan>,
+    modified: &mut bool,
+) -> Result<(), String> {
+    for patch in &cluster.patches {
+        if patch.new_text.is_empty() {
+            *modified = true;
+            continue;
+        }
+        let font_info = resolve_text_write_font(
+            doc,
+            page_id,
+            &state.font_alias,
+            current_font.map(|f| f.as_ref()),
+            &patch.new_text,
+        )?;
+        let active_font = Arc::new(font_info.parsed_font.clone());
+        let target_wrap = patch.wrap_width.unwrap_or(0.0);
+
+        let initial_layout = break_text_into_lines(
+            &patch.new_text,
+            patch.new_runs.as_ref(),
+            &active_font,
+            state.text.font_size,
+            target_wrap,
+            patch.alignment,
+            patch.line_height,
+            patch.char_spacing,
+            patch.horizontal_scaling,
+        );
+        let (effective_h_scaling, effective_char_spacing) = compute_micro_fit(
+            &initial_layout,
+            target_wrap,
+            &patch.new_text,
+            patch.horizontal_scaling,
+            patch.char_spacing,
+        );
+
+        let layout = break_text_into_lines(
+            &patch.new_text,
+            patch.new_runs.as_ref(),
+            &active_font,
+            state.text.font_size,
+            target_wrap,
+            patch.alignment,
+            patch.line_height,
+            effective_char_spacing,
+            effective_h_scaling,
+        );
+
+        let trm = state.text.text_render_matrix();
+        let (psx, psy) = (
+            (trm[0].powi(2) + trm[1].powi(2)).sqrt(),
+            (trm[2].powi(2) + trm[3].powi(2)).sqrt(),
+        );
+        let (ax, ay_pdf) = (trm[4], trm[5]);
+        let first_base = layout
+            .lines
+            .first()
+            .map(|l| l.baseline_y)
+            .unwrap_or(state.text.font_size);
+
+        let mut run_seq = 0usize;
+        for line in &layout.lines {
+            let ly = ay_pdf
+                - patch.displacement_y.unwrap_or(0.0)
+                - ((line.baseline_y - first_base) * psy);
+            let lx = ax + (line.offset_x * psx);
+            for run in &line.runs {
+                if run.text.is_empty() {
+                    continue;
+                }
+                let run_font_size = resolve_run_font_size(run, state.text.font_size);
+                let run_width = active_font.resolve_text_width(
+                    &run.text,
+                    run_font_size,
+                    effective_char_spacing,
+                    effective_h_scaling,
+                );
+                deferred_lines.push(PersistedTextLinePlan {
+                    font_alias: font_info.font_alias.clone(),
+                    font_size: run_font_size * psy,
+                    encoded_bytes: font_info.encode_text(&run.text)?,
+                    tx: lx + (run.origin_x * psx),
+                    ty: ly,
+                    width: run_width * psx,
+                    color: resolve_run_color(run),
+                    is_underline: run.style.is_underline,
+                    horizontal_scaling: effective_h_scaling * state.text.horizontal_scaling / 100.0,
+                    render_mode: state.text.render_mode,
+                    patch_idx: target_idx,
+                    line_seq: run_seq,
+                });
+                run_seq += 1;
+            }
+        }
+        *modified = true;
+    }
+    Ok(())
+}
+
 /// Layout-aware reflow walker: silences original show-ops and builds deferred
 /// text-line plans for the emitter to emit later.
 pub(crate) fn patch_atomic_reflow_recursive(
@@ -446,103 +554,16 @@ pub(crate) fn patch_atomic_reflow_recursive(
             state.text.apply_show_pre_op(op_str, &op.operands);
             if let Some(cluster) = cluster_map.get(&target_idx) {
                 if injected.insert(target_idx) {
-                    for patch in &cluster.patches {
-                        if patch.new_text.is_empty() {
-                            modified = true;
-                            continue;
-                        }
-                        let font_info = resolve_text_write_font(
-                            doc,
-                            page_id,
-                            &state.font_alias,
-                            current_font.as_ref().map(|f: &Arc<ParsedFont>| f.as_ref()),
-                            &patch.new_text,
-                        )?;
-                        let active_font = Arc::new(font_info.parsed_font.clone());
-                        let target_wrap = patch.wrap_width.unwrap_or(0.0);
-
-                        let initial_layout = break_text_into_lines(
-                            &patch.new_text,
-                            patch.new_runs.as_ref(),
-                            &active_font,
-                            state.text.font_size,
-                            target_wrap,
-                            patch.alignment,
-                            patch.line_height,
-                            patch.char_spacing,
-                            patch.horizontal_scaling,
-                        );
-                        let (effective_h_scaling, effective_char_spacing) = compute_micro_fit(
-                            &initial_layout,
-                            target_wrap,
-                            &patch.new_text,
-                            patch.horizontal_scaling,
-                            patch.char_spacing,
-                        );
-
-                        let layout = break_text_into_lines(
-                            &patch.new_text,
-                            patch.new_runs.as_ref(),
-                            &active_font,
-                            state.text.font_size,
-                            target_wrap,
-                            patch.alignment,
-                            patch.line_height,
-                            effective_char_spacing,
-                            effective_h_scaling,
-                        );
-
-                        let trm = state.text.text_render_matrix();
-                        let (psx, psy) = (
-                            (trm[0].powi(2) + trm[1].powi(2)).sqrt(),
-                            (trm[2].powi(2) + trm[3].powi(2)).sqrt(),
-                        );
-                        let (ax, ay_pdf) = (trm[4], trm[5]);
-                        let first_base = layout
-                            .lines
-                            .first()
-                            .map(|l| l.baseline_y)
-                            .unwrap_or(state.text.font_size);
-
-                        let mut run_seq = 0usize;
-                        for line in &layout.lines {
-                            let ly = ay_pdf
-                                - patch.displacement_y.unwrap_or(0.0)
-                                - ((line.baseline_y - first_base) * psy);
-                            let lx = ax + (line.offset_x * psx);
-                            for run in &line.runs {
-                                if run.text.is_empty() {
-                                    continue;
-                                }
-                                let run_font_size =
-                                    resolve_run_font_size(run, state.text.font_size);
-                                let run_width = active_font.resolve_text_width(
-                                    &run.text,
-                                    run_font_size,
-                                    effective_char_spacing,
-                                    effective_h_scaling,
-                                );
-                                deferred_lines.push(PersistedTextLinePlan {
-                                    font_alias: font_info.font_alias.clone(),
-                                    font_size: run_font_size * psy,
-                                    encoded_bytes: font_info.encode_text(&run.text)?,
-                                    tx: lx + (run.origin_x * psx),
-                                    ty: ly,
-                                    width: run_width * psx,
-                                    color: resolve_run_color(run),
-                                    is_underline: run.style.is_underline,
-                                    horizontal_scaling: effective_h_scaling
-                                        * state.text.horizontal_scaling
-                                        / 100.0,
-                                    render_mode: state.text.render_mode,
-                                    patch_idx: target_idx,
-                                    line_seq: run_seq,
-                                });
-                                run_seq += 1;
-                            }
-                        }
-                        modified = true;
-                    }
+                    append_cluster_deferred_lines(
+                        doc,
+                        page_id,
+                        cluster,
+                        target_idx,
+                        state,
+                        current_font.as_ref(),
+                        deferred_lines,
+                        &mut modified,
+                    )?;
                 }
             }
         }
