@@ -1035,38 +1035,33 @@ impl EditorSession {
         parse_request::<PersistableRegionPatch>(patch_js, "importPatch").map(|single| vec![single])
     }
 
-    #[wasm_bindgen(js_name = "validatePatch")]
-    pub fn validate_patch(&self, patch_js: JsValue) -> JsValue {
+    fn parse_and_validate_import_patches(
+        patch_js: JsValue,
+    ) -> Result<Vec<pdf_viewer_core::persistence::models::PersistableRegionPatch>, JsValue> {
         use pdf_viewer_core::edit::bridge::validate_import_patches_against_plan;
 
-        let patches = match Self::parse_import_patches(patch_js) {
-            Ok(p) => p,
-            Err(js) => return js,
-        };
+        let patches = Self::parse_import_patches(patch_js)?;
         let validation = crate::page::page_store::with_page_state(|state| {
             validate_import_patches_against_plan(&patches, state.paint_plan.as_ref())
         });
-        match validation {
-            Ok(()) => ok_empty(false),
-            Err(err) => err_response(err),
+        validation.map_err(err_response)?;
+        Ok(patches)
+    }
+
+    #[wasm_bindgen(js_name = "validatePatch")]
+    pub fn validate_patch(&self, patch_js: JsValue) -> JsValue {
+        match Self::parse_and_validate_import_patches(patch_js) {
+            Ok(_) => ok_empty(false),
+            Err(js) => js,
         }
     }
 
     #[wasm_bindgen(js_name = "importPatch")]
     pub fn import_patch(&self, patch_js: JsValue) -> JsValue {
-        use pdf_viewer_core::edit::bridge::validate_import_patches_against_plan;
-
-        let patches = match Self::parse_import_patches(patch_js) {
+        let patches = match Self::parse_and_validate_import_patches(patch_js) {
             Ok(p) => p,
             Err(js) => return js,
         };
-
-        let validation = crate::page::page_store::with_page_state(|state| {
-            validate_import_patches_against_plan(&patches, state.paint_plan.as_ref())
-        });
-        if let Err(err) = validation {
-            return err_response(err);
-        }
 
         for patch in patches {
             crate::ui_state_store::apply_patch_with_history(patch);
