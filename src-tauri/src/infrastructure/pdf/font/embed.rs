@@ -109,8 +109,7 @@ fn flate_compress(data: &[u8]) -> Result<Vec<u8>, String> {
 
 fn type0_font_object(doc: &mut Document, font: &SystemFont) -> Result<lopdf::ObjectId, String> {
     let used_gids: Vec<u16> = font.glyphs.iter().map(|(_, gid, _)| *gid).collect();
-    let uncompressed_ttf = subset_truetype_font(font.font_bytes.as_slice(), &used_gids)
-        .unwrap_or_else(|_| font.font_bytes.as_ref().clone());
+    let uncompressed_ttf = subset_truetype_font(font.font_bytes.as_slice(), &used_gids)?;
     let compressed_ttf = flate_compress(&uncompressed_ttf)?;
     let font_file_id = {
         let mut dict = Dictionary::new();
