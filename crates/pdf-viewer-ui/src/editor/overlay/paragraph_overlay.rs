@@ -312,13 +312,7 @@ mod persisted_overlay_tests {
 
     fn clear_state() {
         let mut s = read_patch_state().write().unwrap();
-        s.paragraph_texts.clear();
-        s.paragraph_snapshots.clear();
-        s.paragraph_patches.clear();
-        s.paragraph_replacement_targets.clear();
-        s.field_group_texts.clear();
-        s.field_group_snapshots.clear();
-        s.field_group_patches.clear();
+        s.clear_patch_maps();
         s.history.clear();
         s.redo_stack.clear();
         s.accepted_patch_keys.clear();

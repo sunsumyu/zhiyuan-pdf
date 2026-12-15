@@ -24,6 +24,17 @@ impl GlobalPatchState {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Clear all paragraph and field-group patch maps without touching undo/redo history.
+    pub fn clear_patch_maps(&mut self) {
+        self.paragraph_texts.clear();
+        self.paragraph_snapshots.clear();
+        self.paragraph_patches.clear();
+        self.paragraph_replacement_targets.clear();
+        self.field_group_texts.clear();
+        self.field_group_snapshots.clear();
+        self.field_group_patches.clear();
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

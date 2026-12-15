@@ -113,13 +113,7 @@ pub fn clear_persistable_patches(clear_history: bool) {
 /// 不 bump patch_revision（worker 侧无这些消费者）。
 pub fn import_persistable_patches(patches: Vec<PersistableRegionPatch>) -> usize {
     let mut state = read_patch_state().write().unwrap();
-    state.paragraph_texts.clear();
-    state.paragraph_snapshots.clear();
-    state.paragraph_patches.clear();
-    state.paragraph_replacement_targets.clear();
-    state.field_group_texts.clear();
-    state.field_group_snapshots.clear();
-    state.field_group_patches.clear();
+    state.clear_patch_maps();
     for patch in &patches {
         apply_patch_maps(&mut state, patch);
     }
@@ -337,13 +331,7 @@ pub fn reject_all_review_changes() -> ReviewBulkChangeResult {
         };
     }
 
-    state.paragraph_texts.clear();
-    state.paragraph_snapshots.clear();
-    state.paragraph_patches.clear();
-    state.paragraph_replacement_targets.clear();
-    state.field_group_texts.clear();
-    state.field_group_snapshots.clear();
-    state.field_group_patches.clear();
+    state.clear_patch_maps();
     for patch_key in &patch_keys {
         state.accepted_patch_keys.remove(patch_key);
     }
