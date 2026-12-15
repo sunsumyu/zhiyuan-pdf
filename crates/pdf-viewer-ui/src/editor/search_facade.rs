@@ -57,6 +57,7 @@ pub fn facade_replace(request_js: JsValue) -> JsValue {
             query: request.query,
             replacement: request.replacement,
             replace_all_occurrences: false,
+            case_sensitive: request.case_sensitive,
         }],
         build_frame_request(),
     );
@@ -112,6 +113,7 @@ pub fn execute_batch_replace(request: &BatchReplaceRequest) -> BatchReplaceResul
                         query: request.query.clone(),
                         replacement: request.replacement.clone(),
                         replace_all_occurrences: true,
+                        case_sensitive: request.case_sensitive,
                     });
                 }
             }

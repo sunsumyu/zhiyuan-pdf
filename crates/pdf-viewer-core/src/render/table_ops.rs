@@ -135,7 +135,9 @@ pub fn plan_table_op(
             )
         }
         TableOpKind::DeleteRow => {
-            if req.at_index >= table.row_count || table.row_count.saturating_sub(req.count) < 1 {
+            if req.at_index.saturating_add(req.count) > table.row_count
+                || table.row_count.saturating_sub(req.count) < 1
+            {
                 return Err(TableOpValidationError {
                     failure_code: "EDIT_DENIED".to_string(),
                     retryable: false,
@@ -143,16 +145,20 @@ pub fn plan_table_op(
                     next_action: "adjust-delete-count".to_string(),
                 });
             }
-            let sample_row_h = table
-                .cells
-                .iter()
-                .find(|c| c.row == req.at_index)
-                .map(|c| (c.bbox.bottom - c.bbox.top).max(16.0))
-                .unwrap_or(24.0);
+            let total_deleted_h: f32 = (req.at_index..req.at_index + req.count)
+                .map(|row_idx| {
+                    table
+                        .cells
+                        .iter()
+                        .find(|c| c.row == row_idx)
+                        .map(|c| (c.bbox.bottom - c.bbox.top).max(16.0))
+                        .unwrap_or(24.0)
+                })
+                .sum();
             (
                 table.row_count - req.count,
                 table.column_count,
-                -(sample_row_h * req.count as f32),
+                -total_deleted_h,
                 0.0,
             )
         }
@@ -179,7 +185,9 @@ pub fn plan_table_op(
             )
         }
         TableOpKind::DeleteColumn => {
-            if req.at_index >= table.column_count || table.column_count.saturating_sub(req.count) < 1 {
+            if req.at_index.saturating_add(req.count) > table.column_count
+                || table.column_count.saturating_sub(req.count) < 1
+            {
                 return Err(TableOpValidationError {
                     failure_code: "EDIT_DENIED".to_string(),
                     retryable: false,
@@ -187,17 +195,21 @@ pub fn plan_table_op(
                     next_action: "adjust-delete-count".to_string(),
                 });
             }
-            let sample_col_w = table
-                .cells
-                .iter()
-                .find(|c| c.col == req.at_index)
-                .map(|c| (c.bbox.right - c.bbox.left).max(24.0))
-                .unwrap_or(60.0);
+            let total_deleted_w: f32 = (req.at_index..req.at_index + req.count)
+                .map(|col_idx| {
+                    table
+                        .cells
+                        .iter()
+                        .find(|c| c.col == col_idx)
+                        .map(|c| (c.bbox.right - c.bbox.left).max(24.0))
+                        .unwrap_or(60.0)
+                })
+                .sum();
             (
                 table.row_count,
                 table.column_count - req.count,
                 0.0,
-                -(sample_col_w * req.count as f32),
+                -total_deleted_w,
             )
         }
     };
@@ -345,5 +357,66 @@ mod tests {
         assert_eq!(plan.new_column_count, 2);
         assert!((plan.delta_y - 60.0).abs() < 0.01);
         assert_eq!(plan.status, "validated");
+    }
+
+    #[test]
+    fn rejects_delete_row_extending_past_end() {
+        let mut t = sample_table();
+        t.row_count = 4;
+        let err = plan_table_op(
+            &[t],
+            &TableOpRequest {
+                table_id: "table_p0_0".into(),
+                op: "deleteRow".into(),
+                at_index: 3,
+                count: 2,
+                validate_only: false,
+                mixed_with_text_ops: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.failure_code, "EDIT_DENIED");
+    }
+
+    #[test]
+    fn delete_row_sums_actual_deleted_row_heights() {
+        let t = DetectedTable {
+            table_id: "table_p0_0".into(),
+            row_count: 3,
+            column_count: 1,
+            cells: vec![
+                DetectedTableCell {
+                    row: 0,
+                    col: 0,
+                    bbox: BoundingBox { left: 0.0, top: 0.0, right: 100.0, bottom: 20.0 },
+                    text: "r0".into(),
+                },
+                DetectedTableCell {
+                    row: 1,
+                    col: 0,
+                    bbox: BoundingBox { left: 0.0, top: 20.0, right: 100.0, bottom: 60.0 },
+                    text: "r1".into(),
+                },
+                DetectedTableCell {
+                    row: 2,
+                    col: 0,
+                    bbox: BoundingBox { left: 0.0, top: 60.0, right: 100.0, bottom: 90.0 },
+                    text: "r2".into(),
+                },
+            ],
+        };
+        let plan = plan_table_op(
+            &[t],
+            &TableOpRequest {
+                table_id: "table_p0_0".into(),
+                op: "deleteRow".into(),
+                at_index: 0,
+                count: 2,
+                validate_only: false,
+                mixed_with_text_ops: false,
+            },
+        )
+        .expect("delete rows 0..2");
+        assert!((plan.delta_y - (-60.0)).abs() < 0.01, "expected -(20+40), got {}", plan.delta_y);
     }
 }

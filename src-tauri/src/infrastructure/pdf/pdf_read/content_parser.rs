@@ -23,6 +23,7 @@ pub fn parse_content_stream(
     let mut state_stack = Vec::new();
     let mut current_segments = Vec::new();
     let mut current_point: Option<[f32; 2]> = None;
+    let mut subpath_start: Option<[f32; 2]> = None;
     let mut pending_clip: Option<bool> = None;
 
     for op in &content.operations {
@@ -71,15 +72,18 @@ pub fn parse_content_stream(
             }
             "d" => {
                 if let Some(arr) = op.operands.first().and_then(|o| o.as_array().ok()) {
-                    state.dash_array = arr
+                    if let Some(parsed) = arr
                         .iter()
-                        .filter_map(|o| {
+                        .map(|o| {
                             o.as_float()
                                 .ok()
                                 .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                                .filter(|v| v.is_finite() && *v >= 0.0)
                         })
-                        .filter(|v| v.is_finite() && *v >= 0.0)
-                        .collect();
+                        .collect::<Option<Vec<f32>>>()
+                    {
+                        state.dash_array = parsed;
+                    }
                 }
                 if let Some(phase) = op.operands.get(1).and_then(|o| {
                     o.as_float()
@@ -225,11 +229,13 @@ pub fn parse_content_stream(
                 }
                 current_segments.clear();
                 current_point = None;
+                subpath_start = None;
             }
             "m" => {
                 if let Ok(p) = operands_to_f32(&op.operands) {
                     if p.len() >= 2 {
                         current_point = Some([p[0], p[1]]);
+                        subpath_start = Some([p[0], p[1]]);
                         let pt = state.text.transform_point(p[0], p[1]);
                         current_segments.push(PathSegment {
                             command: "move".into(),
@@ -292,15 +298,19 @@ pub fn parse_content_stream(
                     }
                 }
             }
-            "h" => current_segments.push(PathSegment {
-                command: "close".into(),
-                points: vec![],
-            }),
+            "h" => {
+                current_segments.push(PathSegment {
+                    command: "close".into(),
+                    points: vec![],
+                });
+                current_point = subpath_start;
+            }
             "re" => {
                 if let Ok(p) = operands_to_f32(&op.operands) {
                     if p.len() >= 4 {
                         let (x, y, w, h) = (p[0], p[1], p[2], p[3]);
                         current_point = Some([x, y]);
+                    subpath_start = Some([x, y]);
                         let p1 = state.text.transform_point(x, y);
                         let p2 = state.text.transform_point(x + w, y);
                         let p3 = state.text.transform_point(x + w, y + h);
@@ -500,9 +510,11 @@ pub fn parse_content_stream(
             "S" | "s" | "f" | "F" | "f*" | "B" | "b" | "B*" | "b*" => {
                 *obj_counter += 1;
                 current_point = None;
+                subpath_start = None;
+                let clip_op = pending_clip.take();
                 if !current_segments.is_empty() {
                     let clip_paths_for_obj = state.clip_paths.clone();
-                    if let Some(clip_even_odd) = pending_clip.take() {
+                    if let Some(clip_even_odd) = clip_op {
                         state.clip_paths.push(
                             crate::infrastructure::pdf::models::ClipPath {
                                 segments: simplify_path_segments(current_segments.clone(), 0.1),

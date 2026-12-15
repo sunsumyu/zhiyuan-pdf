@@ -18,6 +18,8 @@ pub struct RegionTextReplaceRequest {
     pub replacement: String,
     #[serde(default)]
     pub replace_all_occurrences: bool,
+    #[serde(default)]
+    pub case_sensitive: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -41,7 +43,7 @@ pub fn apply_region_text_replacements_tx(
             &request.query,
             &request.replacement,
             SearchReplaceOptions {
-                case_sensitive: false,
+                case_sensitive: request.case_sensitive,
                 replace_all_occurrences: request.replace_all_occurrences,
             },
         ) else {

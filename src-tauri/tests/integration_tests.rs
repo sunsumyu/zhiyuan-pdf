@@ -1438,3 +1438,103 @@ fn table_reflow_patch_emits_grid_lines_and_roundtrips_through_content_parser() {
     assert_eq!(paths.len(), 1, "expected 1 emitted table grid line");
     assert!(paths[0].stroke);
 }
+
+#[test]
+fn content_parser_clears_pending_clip_on_empty_paint_op() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::RenderObject;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    // W f on an empty path must clear pending_clip so the subsequent rect is NOT turned into a clip!
+    let stream_bytes = b"W f\n10 10 40 40 re f\n50 50 40 40 re f\n";
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        stream_bytes.to_vec(),
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (_, objects) = parse_page_content_for_test(&doc, 1);
+    let paths: Vec<_> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 2);
+    assert!(
+        paths[1].clip_paths.is_empty(),
+        "empty 'W f' must not leak pending_clip onto subsequent paths"
+    );
+}
+
+#[test]
+fn content_parser_rejects_negative_dash_entry_preserving_prior_dash() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::RenderObject;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    let stream_bytes = b"[4 2] 1.0 d\n[4 -2 6 2] 0.5 d\n0 0 m 50 0 l S\n";
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        stream_bytes.to_vec(),
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (_, objects) = parse_page_content_for_test(&doc, 1);
+    let paths: Vec<_> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 1);
+    assert_eq!(
+        paths[0].dash_array,
+        vec![4.0_f32, 2.0_f32],
+        "negative dash entry must reject malformed array instead of shifting dash/gap parity"
+    );
+}
+
+#[test]
+fn content_parser_resets_current_point_on_h_close() {
+    use pdf_viewer_standalone::infrastructure::pdf::models::RenderObject;
+
+    let mut doc = build_test_doc();
+    let page_id = *doc.get_pages().get(&1).expect("page 1");
+    // Subpath starts at (10, 20), goes to (50, 20), closes back to (10, 20) via `h`,
+    // then `v` uses current_point (10, 20) as its first control point!
+    let stream_bytes = b"10 20 m 50 20 l h 30 40 60 80 v S\n";
+    let content_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        stream_bytes.to_vec(),
+    )));
+    if let Ok(Object::Dictionary(ref mut dict)) = doc.get_object_mut(page_id) {
+        dict.set("Contents", Object::Reference(content_id));
+    }
+
+    let (_, objects) = parse_page_content_for_test(&doc, 1);
+    let paths: Vec<_> = objects
+        .iter()
+        .filter_map(|obj| match obj {
+            RenderObject::Path(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(paths.len(), 1);
+    let bezier = paths[0]
+        .segments
+        .iter()
+        .find(|s| s.command == "bezier")
+        .expect("expected bezier segment from v");
+    assert!(
+        (bezier.points[0][0] - 10.0).abs() < 0.1,
+        "after h, v control point 1 X must be subpath start 10.0, got {}",
+        bezier.points[0][0]
+    );
+}
