@@ -20,11 +20,4 @@ describe('canvas_overlay single-chain contract (no white-box occlusion)', () => 
         expect(src).not.toMatch(/#ffffff/i);
         expect(src).not.toMatch(/fill_rect\s*\(/);
     });
-
-    it('draw_persisted_paragraph_overlay_page marks fillsPageCanvas as false', () => {
-        const start = src.indexOf('pub(crate) fn draw_persisted_paragraph_overlay_page');
-        expect(start).toBeGreaterThanOrEqual(0);
-        const body = src.slice(start);
-        expect(body).toContain('dbg_field("fillsPageCanvas", false)');
-    });
 });

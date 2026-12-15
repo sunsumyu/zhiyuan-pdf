@@ -296,14 +296,6 @@ pub(crate) fn draw_persisted_paragraph_overlay_page(
         "draftLen" => draft_text.chars().count(),
         "markerOverride" => marker_text_override.unwrap_or("none"),
     );
-    let shell_bbox = active_target.scene.shell_bbox;
-    let shell_width = (shell_bbox.right - shell_bbox.left).max(1.0);
-    let shell_height = (shell_bbox.bottom - shell_bbox.top).max(1.0);
-    let replacement_region = paragraph_replacement_region(active_target);
-    let source_replacement_bbox = replacement_region.text_clear_bbox;
-    let replacement_width = (source_replacement_bbox.right - source_replacement_bbox.left).max(1.0);
-    let replacement_height =
-        (source_replacement_bbox.bottom - source_replacement_bbox.top).max(1.0);
     dbg_event(
         "paint.overlay",
         "method.draw-editor-paragraph.enter",
@@ -314,35 +306,6 @@ pub(crate) fn draw_persisted_paragraph_overlay_page(
         ],
     );
     // 源文本与行内装饰路径已由 effective_page_plan 抑制，严禁绘制白底遮罩破坏页面背景。
-    dbg_event(
-        "paint.overlay",
-        "method.draw-editor-paragraph.no-occlusion",
-        vec![
-            dbg_field("paragraphId", &active_target.paragraph_id),
-            dbg_field(
-                "shellBBox",
-                format!(
-                    "[{:.2},{:.2},{:.2},{:.2}]",
-                    shell_bbox.left, shell_bbox.top, shell_bbox.right, shell_bbox.bottom
-                ),
-            ),
-            dbg_field("width", shell_width),
-            dbg_field("height", shell_height),
-            dbg_field(
-                "sourceReplacementBBox",
-                format!(
-                    "[{:.2},{:.2},{:.2},{:.2}]",
-                    source_replacement_bbox.left,
-                    source_replacement_bbox.top,
-                    source_replacement_bbox.right,
-                    source_replacement_bbox.bottom
-                ),
-            ),
-            dbg_field("sourceReplacementWidth", replacement_width),
-            dbg_field("sourceReplacementHeight", replacement_height),
-            dbg_field("fillsPageCanvas", false),
-        ],
-    );
     let document_plan = &active_target.scene.document_plan;
     let session = &document_plan.body_session;
     // marker 不再单独渲染，文本 marker 已在 build_persisted_overlay_render_plan 中统一排版。
