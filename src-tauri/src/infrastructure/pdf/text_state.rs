@@ -87,6 +87,31 @@ impl TextState {
         self.core.translate_text(0.0, -self.tl);
     }
 
+    /// Apply pre-show state updates for `'` and `"` text-showing operators.
+    pub fn apply_show_pre_op(&mut self, op_str: &str, operands: &[lopdf::Object]) {
+        match op_str {
+            "'" => self.op_t_star(),
+            "\"" => {
+                if let Some(w) = operands.first().and_then(|o| {
+                    o.as_float()
+                        .ok()
+                        .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                }) {
+                    self.word_spacing = w;
+                }
+                if let Some(c) = operands.get(1).and_then(|o| {
+                    o.as_float()
+                        .ok()
+                        .or_else(|| o.as_i64().ok().map(|i| i as f32))
+                }) {
+                    self.char_spacing = c;
+                }
+                self.op_t_star();
+            }
+            _ => {}
+        }
+    }
+
     // ── Pass-through accessors ──────────────────────────────────────────
     // These have real semantics ("get the rendering matrix", "transform a
     // point") and are called from both paths.

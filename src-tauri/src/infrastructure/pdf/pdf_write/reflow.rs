@@ -443,27 +443,7 @@ pub(crate) fn patch_atomic_reflow_recursive(
         let is_show = matches!(op_str, "Tj" | "TJ" | "'" | "\"");
 
         if is_show {
-            match op_str {
-                "'" => state.text.op_t_star(),
-                "\"" => {
-                    if let Some(w) = op.operands.first().and_then(|o| {
-                        o.as_float()
-                            .ok()
-                            .or_else(|| o.as_i64().ok().map(|i| i as f32))
-                    }) {
-                        state.text.word_spacing = w;
-                    }
-                    if let Some(c) = op.operands.get(1).and_then(|o| {
-                        o.as_float()
-                            .ok()
-                            .or_else(|| o.as_i64().ok().map(|i| i as f32))
-                    }) {
-                        state.text.char_spacing = c;
-                    }
-                    state.text.op_t_star();
-                }
-                _ => {}
-            }
+            state.text.apply_show_pre_op(op_str, &op.operands);
             if let Some(cluster) = cluster_map.get(&target_idx) {
                 if injected.insert(target_idx) {
                     for patch in &cluster.patches {

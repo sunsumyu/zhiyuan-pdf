@@ -416,27 +416,7 @@ pub fn parse_content_stream(
                 }
             }
             "Tj" | "TJ" | "'" | "\"" => {
-                match op_str {
-                    "'" => state.text.op_t_star(),
-                    "\"" => {
-                        if let Some(w) = op.operands.first().and_then(|o| {
-                            o.as_float()
-                                .ok()
-                                .or_else(|| o.as_i64().ok().map(|i| i as f32))
-                        }) {
-                            state.text.word_spacing = w;
-                        }
-                        if let Some(c) = op.operands.get(1).and_then(|o| {
-                            o.as_float()
-                                .ok()
-                                .or_else(|| o.as_i64().ok().map(|i| i as f32))
-                        }) {
-                            state.text.char_spacing = c;
-                        }
-                        state.text.op_t_star();
-                    }
-                    _ => {}
-                }
+                state.text.apply_show_pre_op(op_str, &op.operands);
                 *obj_counter += 1;
                 if let Some(ref font) = state.current_font {
                     let h_scale = state.text.horizontal_scaling / 100.0;
